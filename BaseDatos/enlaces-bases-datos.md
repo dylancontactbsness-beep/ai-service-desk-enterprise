@@ -4,7 +4,7 @@
 
 | Base / Servicio | Enlace | Acceso | Estado |
 |---|---|---|---|
-| Airtable — Base operacional | *(pendiente)* | Solo lectura para evaluadores / equipo docente | Pendiente |
+| Airtable — Base operacional | https://airtable.com/app3fY0ICEywIEaEz | Solo lectura para evaluadores / equipo docente | Creada |
 | Notion — Base de conocimiento | *(pendiente)* | Solo lectura | Pendiente |
 | Supabase / Pinecone — Base vectorial (RAG) | *(pendiente)* | Sin acceso público (proyecto de demo) | Pendiente |
 | n8n — Instancia de orquestación | *(pendiente, self-hosted o n8n Cloud)* | Acceso restringido | Pendiente |
