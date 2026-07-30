@@ -1,0 +1,360 @@
+{
+  "name": "WF-05 - Gestión SLA y Escalamientos",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-05 - Gestión SLA y Escalamientos\n\nCorre en intervalos programados (cron dinámico), revisa tickets abiertos contra su SLA Policy y alerta o escala según severidad.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 300,
+        "width": 440
+      },
+      "id": "887a7e0b-0eae-4c51-a0b3-d4aec88d1045",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "={{ $env.SLA_CHECK_INTERVAL_CRON }}"
+            }
+          ]
+        }
+      },
+      "id": "b00f3e7d-69b8-4362-a9b7-df24476e45c2",
+      "name": "TRG - Schedule Trigger (cron dinámico)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "search",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Tickets"
+        },
+        "filterByFormula": "={{ 'NOT({Estado} = \"Cerrado\")' }}"
+      },
+      "id": "b9383670-70cd-4454-a1e9-d8aa4c198435",
+      "name": "AIR - Obtener Tickets Abiertos",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calcula minutos restantes contra la SLA Policy asociada a la prioridad del ticket.\nconst now = new Date();\nreturn items.map(it => {\n  const deadline = new Date(it.json.sla_deadline);\n  const minutesLeft = (deadline - now) / 60000;\n  const warnThreshold = parseInt($env.SLA_WARNING_THRESHOLD_MIN || '30', 10);\n  let status = 'ok';\n  if (minutesLeft < 0) status = 'vencido';\n  else if (minutesLeft <= warnThreshold) status = 'en_riesgo';\n  return { json: { ...it.json, minutes_left: minutesLeft, sla_status: status } };\n});\n"
+      },
+      "id": "67be21d3-f37c-4256-a7a0-8cecb989c69a",
+      "name": "CODE - Calcular Tiempo Restante vs SLA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "2d61a63d-fb27-4255-867c-ef05621b32bf",
+              "leftValue": "={{ $json.sla_status }}",
+              "rightValue": "en_riesgo",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "d6e10bfa-3075-4c80-a345-3da78d629efb",
+              "leftValue": "={{ $json.sla_status }}",
+              "rightValue": "vencido",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "23f5f927-68cc-46ee-b2d8-32d61b2c2c6e",
+      "name": "IF - En Riesgo o Vencido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        580,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "outputKey": "EnRiesgo",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "ccbc9767-eb13-48a0-8b10-4452a11ca586",
+                    "leftValue": "={{ $json.sla_status }}",
+                    "rightValue": "en_riesgo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "Vencido"
+        }
+      },
+      "id": "6ee7e5e0-d6b4-4c2e-8493-6944900de847",
+      "name": "SWITCH - Evaluar Severidad",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        840,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channelId": "={{ $json.agent_slack_id }}",
+        "text": "={{ 'SLA en riesgo para ticket ' + $json.ticket_id + ' (' + Math.round($json.minutes_left) + ' min restantes)' }}"
+      },
+      "id": "04b393d9-3232-468b-9000-a6bd8d9f3e62",
+      "name": "SLACK - Alertar Agente Asignado",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Tickets"
+        },
+        "columns": {
+          "value": {
+            "id": "={{ $json.id }}",
+            "Estado": "Escalado"
+          }
+        }
+      },
+      "id": "1cdf9275-f3ed-448f-8121-3ca6d5e120ad",
+      "name": "AIR - Marcar Escalado",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channelId": "={{ $env.SLACK_SUPERVISOR_CHANNEL }}",
+        "text": "={{ 'SLA VENCIDO para ticket ' + $json.ticket_id }}"
+      },
+      "id": "2bb8a04c-845f-4afd-b187-fc68dc88837e",
+      "name": "SLACK - Alertar Supervisor",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Ticket Events"
+        },
+        "columns": {
+          "value": {
+            "Correlation ID": "={{ $json.correlation_id }}",
+            "Evento": "={{ 'SLA ' + $json.sla_status }}"
+          }
+        }
+      },
+      "id": "dc630740-3676-4476-baf7-acbc911bd247",
+      "name": "AIR - Registrar Evento SLA",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1620,
+        40
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "82c8a363-3bf7-4544-830a-0ff2cb817c75",
+      "name": "RETURN - Sin Acción (dentro de SLA)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "TRG - Schedule Trigger (cron dinámico)": {
+      "main": [
+        [
+          {
+            "node": "AIR - Obtener Tickets Abiertos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Obtener Tickets Abiertos": {
+      "main": [
+        [
+          {
+            "node": "CODE - Calcular Tiempo Restante vs SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Calcular Tiempo Restante vs SLA": {
+      "main": [
+        [
+          {
+            "node": "IF - En Riesgo o Vencido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - En Riesgo o Vencido": {
+      "main": [
+        [
+          {
+            "node": "SWITCH - Evaluar Severidad",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RETURN - Sin Acción (dentro de SLA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Evaluar Severidad": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Alertar Agente Asignado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AIR - Marcar Escalado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Marcar Escalado": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Alertar Supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Alertar Agente Asignado": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Evento SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Alertar Supervisor": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Evento SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "888fe2d8-cbcd-40ea-9fb3-ed616a1d9de7",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "status": "logica-completa-pendiente-credenciales-reales"
+  },
+  "id": "319a503d-1ecd-4f0c-b660-18d00dfc32f4",
+  "tags": [
+    "ai-service-desk-enterprise",
+    "WF-05"
+  ]
+}

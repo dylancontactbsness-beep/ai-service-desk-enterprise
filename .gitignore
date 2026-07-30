@@ -1,0 +1,25 @@
+# Secretos — NUNCA subir credenciales reales
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Node (por si se usa alguna herramienta auxiliar de n8n/mermaid)
+node_modules/
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs locales de prueba (los sanitizados sí se versionan a mano en Evidencias/)
+*.log

@@ -1,0 +1,544 @@
+{
+  "name": "WF-03 - Motor RAG y Análisis IA",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-03 - Motor RAG y Análisis IA\n\nRecupera conocimiento vigente, enruta el modelo por complejidad (control de costo), llama al LLM con los prompts versionados en Documentacion/prompts/, valida el JSON de salida contra el esquema y aplica un único reintento ante fallo de formato.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 360,
+        "width": 480
+      },
+      "id": "e72b8151-bb59-4677-9d74-a4417631af40",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -780,
+        -340
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e29f6945-96d9-4249-9aa6-ab313d2d213d",
+      "name": "TRG - Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Enmascara PII básica antes de enviar contexto a servicios externos.\nconst text = ($json.raw_message || '').toString();\nconst masked = text\n  .replace(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/g, '[EMAIL_OCULTO]')\n  .replace(/\\b\\+?\\d[\\d\\s-]{7,}\\d\\b/g, '[TELEFONO_OCULTO]');\nreturn [{ json: { ...$json, sanitized_message: masked } }];\n"
+      },
+      "id": "929c727c-196d-4e92-81de-3d96b02a4a32",
+      "name": "CODE - Sanitizar Mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EMBEDDINGS_API_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $env.EMBEDDINGS_MODEL }}"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.sanitized_message }}"
+            }
+          ]
+        }
+      },
+      "id": "8793e508-3a89-4890-8fef-f8e066839f37",
+      "name": "HTTP - Generar Embedding de Consulta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/rpc/match_documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query_embedding",
+              "value": "={{ $json.data[0].embedding }}"
+            },
+            {
+              "name": "match_count",
+              "value": "={{ $env.RAG_TOP_K }}"
+            },
+            {
+              "name": "only_published",
+              "value": true
+            }
+          ]
+        }
+      },
+      "id": "ece9084e-91d0-49ef-bd88-7528bacb1dc5",
+      "name": "HTTP - Buscar Fragmentos en Vector Store",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Conserva únicamente fragmentos publicados y vigentes, máximo N (control de costo de tokens).\nconst maxFragments = parseInt($env.RAG_MAX_FRAGMENTS_PROMPT || '3', 10);\nconst items = ($json.matches || []).filter(a => a.published && !a.deprecated);\nconst top = items.slice(0, maxFragments);\nreturn [{ json: {\n  ...$('CODE - Sanitizar Mensaje').item.json,\n  rag_context: top.map(a => a.content).join('\\n---\\n'),\n  rag_sources: top.map(a => a.knowledge_id),\n  rag_used: top.length > 0,\n} }];\n"
+      },
+      "id": "34ef6d85-62e7-456e-8bf7-46717966b647",
+      "name": "CODE - Filtrar Artículos Vigentes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Optimización de costos de IA: usa un modelo económico para el triage inicial y solo\n// escala a un modelo más costoso cuando hay señales de complejidad o riesgo.\nconst highRiskKeywords = (($env.HIGH_RISK_KEYWORDS)||'').split(',').map(s=>s.trim().toLowerCase());\nconst msg = ($json.sanitized_message || '').toLowerCase();\nconst looksComplex = highRiskKeywords.some(k => k && msg.includes(k)) || !$json.rag_used;\nconst model = looksComplex ? $env.AI_MODEL_COMPLEX : $env.AI_MODEL_TRIAGE;\nreturn [{ json: { ...$json, selected_model: model, max_tokens: parseInt($env.AI_MAX_TOKENS||'700',10) } }];\n"
+      },
+      "id": "b03505cb-1be5-424b-a3cf-b248fa708b69",
+      "name": "CODE - Enrutar Modelo por Complejidad",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AI_PROVIDER_API_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.selected_model }}"
+            },
+            {
+              "name": "temperature",
+              "value": 0.2
+            },
+            {
+              "name": "max_tokens",
+              "value": "={{ $json.max_tokens }}"
+            },
+            {
+              "name": "system",
+              "value": "={{ $env.SYSTEM_PROMPT_WF03 }}"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{role:'user', content: $json.rag_context + '\\n\\n' + $json.sanitized_message}] }}"
+            }
+          ]
+        }
+      },
+      "id": "d4e78f7d-3cd0-4eef-b030-8694630e2510",
+      "name": "OPENAI - Clasificar y Generar Respuesta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida la salida del LLM contra el esquema requerido (sección 9.4 de la documentación).\nlet parsed;\ntry { parsed = JSON.parse($json.content ?? $json.text ?? '{}'); }\ncatch (e) { parsed = null; }\n\nconst allowedCategories = ($env.CATEGORY_CATALOG || '').split(',');\nconst valid = parsed\n  && typeof parsed.confidence === 'number'\n  && allowedCategories.includes(parsed.category)\n  && typeof parsed.requires_hitl === 'boolean';\n\nreturn [{ json: { ...$('CODE - Enrutar Modelo por Complejidad').item.json, parsed: parsed || {}, is_valid: !!valid } }];\n"
+      },
+      "id": "355e179e-6047-4f49-a5e5-d125d25de8d4",
+      "name": "CODE - Validar Esquema JSON de Salida",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cfdaffb7-3c16-4dfe-8d18-57afc540d46e",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "666e4f1a-f0fd-4901-bcea-f50771493032",
+      "name": "IF - JSON Válido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AI_PROVIDER_API_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.selected_model }}"
+            },
+            {
+              "name": "temperature",
+              "value": 0
+            },
+            {
+              "name": "max_tokens",
+              "value": "={{ $json.max_tokens }}"
+            },
+            {
+              "name": "system",
+              "value": "={{ $env.SYSTEM_PROMPT_WF03 }}"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{role:'user', content: 'Reintento: responde SOLO JSON válido. ' + $json.rag_context + '\\n\\n' + $json.sanitized_message}] }}"
+            }
+          ]
+        }
+      },
+      "id": "5f5c25be-c60c-432b-8415-ab0b12b78e72",
+      "name": "OPENAI - Reintentar Clasificación (1x)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let parsed; try { parsed = JSON.parse($json.content ?? $json.text ?? '{}'); } catch(e){ parsed=null; }\nconst allowedCategories = ($env.CATEGORY_CATALOG || '').split(',');\nconst valid = parsed && typeof parsed.confidence === 'number' && allowedCategories.includes(parsed.category);\nif (valid) return [{ json: { ...parsed, rag_used: $('CODE - Filtrar Artículos Vigentes').item.json.rag_used, rag_sources: $('CODE - Filtrar Artículos Vigentes').item.json.rag_sources } }];\nreturn [{ json: { confidence: 0, category: 'SIN_CLASIFICAR', requires_hitl: true, hitl_reason: 'JSON invalido tras reintento', rag_used: false, decision_summary: 'Fallo de validacion de formato de salida IA' } }];\n"
+      },
+      "id": "cce017b9-dc45-4fb8-a078-0a54b258492b",
+      "name": "CODE - Validar Reintento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5560ebde-52b9-407f-bed9-17b86899613d",
+              "name": "category",
+              "type": "string",
+              "value": "={{ $json.parsed.category }}"
+            },
+            {
+              "id": "1e45a465-c55c-45c1-ae17-d7627c5e9653",
+              "name": "category_code",
+              "type": "string",
+              "value": "={{ $json.parsed.category_code }}"
+            },
+            {
+              "id": "50cdcb4b-0401-4cd9-b327-3136c1b87d01",
+              "name": "priority",
+              "type": "string",
+              "value": "={{ $json.parsed.priority }}"
+            },
+            {
+              "id": "393e4bec-70e2-4cb2-ba96-4c666943464c",
+              "name": "confidence",
+              "type": "number",
+              "value": "={{ $json.parsed.confidence }}"
+            },
+            {
+              "id": "ded48a49-b5fe-4584-a5aa-93d47a063e46",
+              "name": "requires_hitl",
+              "type": "boolean",
+              "value": "={{ $json.parsed.requires_hitl }}"
+            },
+            {
+              "id": "cf881b6c-c366-45d6-b1e0-b6969e89a04e",
+              "name": "draft_response",
+              "type": "string",
+              "value": "={{ $json.parsed.draft_response }}"
+            },
+            {
+              "id": "fe782322-de42-4a64-a376-30e639747916",
+              "name": "decision_summary",
+              "type": "string",
+              "value": "={{ $json.parsed.decision_summary }}"
+            },
+            {
+              "id": "222cd07c-7f37-430e-a540-e7abdc4348bb",
+              "name": "rag_used",
+              "type": "boolean",
+              "value": "={{ $json.rag_used }}"
+            },
+            {
+              "id": "dd0713ec-6122-464c-9b28-fff92671d7dd",
+              "name": "rag_sources",
+              "type": "array",
+              "value": "={{ $json.rag_sources }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d5f0e229-936a-462a-9871-3d6363b7b4ff",
+      "name": "SET - Componer Resultado Final",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2080,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "AI Decisions"
+        },
+        "columns": {
+          "value": {
+            "Modelo usado": "={{ $json.selected_model }}",
+            "Confianza": "={{ $json.confidence }}",
+            "Fuentes RAG": "={{ $json.rag_sources }}",
+            "Requiere HITL": "={{ $json.requires_hitl }}",
+            "Costo estimado": "={{ $json.usage ? $json.usage.total_tokens : null }}"
+          }
+        }
+      },
+      "id": "df94864a-a969-4aa8-a033-2766b06d9e9a",
+      "name": "AIR - Registrar en AI Decisions",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        -60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "982cc9ea-2249-4a7c-800d-1bfb09527817",
+      "name": "RETURN - Retornar Resultado a WF-02",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2860,
+        -60
+      ]
+    }
+  ],
+  "connections": {
+    "TRG - Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "CODE - Sanitizar Mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Sanitizar Mensaje": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Generar Embedding de Consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Generar Embedding de Consulta": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Buscar Fragmentos en Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Buscar Fragmentos en Vector Store": {
+      "main": [
+        [
+          {
+            "node": "CODE - Filtrar Artículos Vigentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Filtrar Artículos Vigentes": {
+      "main": [
+        [
+          {
+            "node": "CODE - Enrutar Modelo por Complejidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Enrutar Modelo por Complejidad": {
+      "main": [
+        [
+          {
+            "node": "OPENAI - Clasificar y Generar Respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OPENAI - Clasificar y Generar Respuesta": {
+      "main": [
+        [
+          {
+            "node": "CODE - Validar Esquema JSON de Salida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Validar Esquema JSON de Salida": {
+      "main": [
+        [
+          {
+            "node": "IF - JSON Válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - JSON Válido": {
+      "main": [
+        [
+          {
+            "node": "SET - Componer Resultado Final",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OPENAI - Reintentar Clasificación (1x)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OPENAI - Reintentar Clasificación (1x)": {
+      "main": [
+        [
+          {
+            "node": "CODE - Validar Reintento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Validar Reintento": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar en AI Decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SET - Componer Resultado Final": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar en AI Decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar en AI Decisions": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Retornar Resultado a WF-02",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c90d8740-e4f7-4e94-bf47-f1d6c7cc752f",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "status": "logica-completa-pendiente-credenciales-reales"
+  },
+  "id": "57ce6379-aaca-4f0b-a125-74471b37f0af",
+  "tags": [
+    "ai-service-desk-enterprise",
+    "WF-03"
+  ]
+}

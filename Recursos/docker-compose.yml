@@ -1,0 +1,94 @@
+# docker-compose.yml — AI Service Desk Enterprise
+# Despliegue productivo de n8n en modo "queue" (main + worker separados),
+# con PostgreSQL como base de datos de n8n y Redis como cola de ejecución.
+#
+# USO:
+#   1. cp .env.example .env   (completar valores reales — nunca commitear .env)
+#   2. docker compose up -d
+#   3. Abrir http://localhost:5678 y crear el usuario admin de n8n
+#   4. Importar los 8 JSON de la carpeta n8n/ (Workflows -> Import from File)
+#   5. Configurar credenciales reales (Airtable, OpenAI/Anthropic, Slack, Gmail,
+#      Notion, Supabase/Pinecone, WhatsApp) desde la UI de n8n
+#   6. Marcar WF-08 como Error Workflow global (Settings -> Workflows)
+#
+# Requiere Docker Engine 24+ y Docker Compose v2. No se ejecuta desde el
+# entorno de Claude (sin acceso a Docker Hub); este archivo es para que TÚ
+# lo corras en tu propia máquina o servidor.
+
+name: ai-service-desk-enterprise
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-n8n}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-n8n}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-n8n}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  n8n-main:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment: &n8n-env
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-n8n}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-n8n}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      EXECUTIONS_MODE: queue
+      QUEUE_BULL_REDIS_HOST: redis
+      QUEUE_HEALTH_CHECK_ACTIVE: "true"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?define N8N_ENCRYPTION_KEY en .env}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${TZ:-America/Bogota}
+      N8N_METRICS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  n8n-worker:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    command: worker
+    environment:
+      <<: *n8n-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      n8n-main:
+        condition: service_started
+    volumes:
+      - n8n_data:/home/node/.n8n
+    deploy:
+      replicas: ${N8N_WORKER_REPLICAS:-1}
+
+volumes:
+  postgres_data:
+  redis_data:
+  n8n_data:

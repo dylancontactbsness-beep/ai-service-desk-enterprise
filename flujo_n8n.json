@@ -1,0 +1,57 @@
+{
+  "project": "AI Service Desk Enterprise",
+  "description": "Manifiesto raiz del ecosistema de automatizacion n8n. Por buenas practicas (ver Documentacion/DOCUMENTACION_TECNICA.md, seccion 15), el sistema se implementa como 8 workflows modulares en vez de un flujo monolitico. Este archivo indexa cada uno; los JSON importables estan en la carpeta n8n/.",
+  "status": "logica-completa-pendiente-credenciales-y-ejecucion-real",
+  "orchestrator": "n8n",
+  "workflows": [
+    {
+      "id": "WF-01",
+      "name": "Ingesta Omnicanal",
+      "file": "n8n/WF-01-ingesta-omnicanal.json",
+      "trigger": "Webhook (Gmail / Formulario / Slack / WhatsApp)"
+    },
+    {
+      "id": "WF-02",
+      "name": "Orquestador de Tickets IA",
+      "file": "n8n/WF-02-orquestador-de-tickets-ia.json",
+      "trigger": "Execute Workflow Trigger (invocado por WF-01)"
+    },
+    {
+      "id": "WF-03",
+      "name": "Motor RAG y Analisis IA",
+      "file": "n8n/WF-03-motor-rag-y-analisis-ia.json",
+      "trigger": "Execute Workflow Trigger (invocado por WF-02)"
+    },
+    {
+      "id": "WF-04",
+      "name": "Human in the Loop",
+      "file": "n8n/WF-04-human-in-the-loop.json",
+      "trigger": "Execute Workflow Trigger (invocado por WF-02)"
+    },
+    {
+      "id": "WF-05",
+      "name": "Gestion SLA y Escalamientos",
+      "file": "n8n/WF-05-gestion-sla-y-escalamientos.json",
+      "trigger": "Schedule Trigger"
+    },
+    {
+      "id": "WF-06",
+      "name": "Indexacion de Conocimiento",
+      "file": "n8n/WF-06-indexacion-de-conocimiento.json",
+      "trigger": "Schedule Trigger"
+    },
+    {
+      "id": "WF-07",
+      "name": "Notificaciones Multicanal",
+      "file": "n8n/WF-07-notificaciones-multicanal.json",
+      "trigger": "Execute Workflow Trigger (invocado por WF-02 / WF-04)"
+    },
+    {
+      "id": "WF-08",
+      "name": "Manejo Global de Errores",
+      "file": "n8n/WF-08-manejo-global-de-errores.json",
+      "trigger": "Error Trigger (configurado como Error Workflow global de la instancia n8n)"
+    }
+  ],
+  "next_task": "Aprovisionar servicios reales (Airtable, Notion, Supabase/Pinecone, Slack, Gmail, WhatsApp), cargar credenciales en la instancia n8n, reemplazar los workflowId de los nodos Execute Workflow por los IDs reales asignados al importar, y ejecutar la matriz de pruebas de Documentacion/matriz-pruebas.md."
+}

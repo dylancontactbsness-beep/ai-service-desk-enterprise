@@ -1,0 +1,420 @@
+{
+  "name": "WF-07 - Notificaciones Multicanal",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-07 - Notificaciones Multicanal\n\nEntrega la respuesta final por el canal de origen, preservando el hilo de conversación (gmail_thread_id / slack_thread_ts) y respetando la ventana de 24h de WhatsApp.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 300,
+        "width": 460
+      },
+      "id": "4eb22b21-b011-4253-8513-02e44ae7ff1b",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -240
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c4439e2a-9566-49ce-91c9-c4b96aaa1771",
+      "name": "TRG - Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Gmail",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "73ebf06f-1d33-45ed-9075-dcb58df57098",
+                    "leftValue": "={{ $json.source_channel }}",
+                    "rightValue": "gmail",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "Slack",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "94f5fc2c-1c53-4944-9f16-b16adfeffe3e",
+                    "leftValue": "={{ $json.source_channel }}",
+                    "rightValue": "slack",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "WhatsApp",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "0f68ac9d-6da4-475f-a9c5-ca77a83edcff",
+                    "leftValue": "={{ $json.source_channel }}",
+                    "rightValue": "whatsapp",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "Formulario"
+        }
+      },
+      "id": "edc2a3dc-1284-4c94-9609-be4b7e9c609b",
+      "name": "SWITCH - Enrutar por Canal de Origen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        40,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.gmail_thread_id }}",
+        "message": "={{ $json.final_response }}"
+      },
+      "id": "d9739ea6-3a79-40b5-ae2f-56535d6be64e",
+      "name": "GMAIL - Responder en Hilo Original",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        320,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channelId": "={{ $env.SLACK_SUPPORT_CHANNEL }}",
+        "text": "={{ $json.final_response }}",
+        "otherOptions": {
+          "thread_ts": "={{ $json.slack_thread_ts }}"
+        }
+      },
+      "id": "d067e284-858c-43da-b436-3b3c76f25341",
+      "name": "SLACK - Responder en Hilo",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        320,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "4568d5a1-395c-4df8-93e8-099ab7d06103",
+              "leftValue": "={{ $json.hours_since_last_user_message }}",
+              "rightValue": 24,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "13163f86-487f-43c8-b56d-342df34a78ee",
+      "name": "IF - Dentro de Ventana 24h WhatsApp",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        320,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WHATSAPP_API_URL }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "to",
+              "value": "={{ $json.requester_phone }}"
+            },
+            {
+              "name": "text",
+              "value": "={{ $json.final_response }}"
+            }
+          ]
+        }
+      },
+      "id": "2aa40d40-e8bb-415d-8e97-8c3254a54fdf",
+      "name": "HTTP - Enviar Mensaje Libre WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WHATSAPP_API_URL }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "to",
+              "value": "={{ $json.requester_phone }}"
+            },
+            {
+              "name": "template",
+              "value": "={{ $env.WHATSAPP_TEMPLATE_NAME }}"
+            }
+          ]
+        }
+      },
+      "id": "4edfec89-a1d2-4e95-bc1f-40e4067071e4",
+      "name": "HTTP - Enviar Plantilla Aprobada Meta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "toList": "={{ $json.requester_email }}",
+        "subject": "={{ 'Respuesta a tu solicitud ' + $json.ticket_id }}",
+        "message": "={{ $json.final_response }}"
+      },
+      "id": "9f76f47f-6fd8-4fd0-a08a-a50c52d40ebe",
+      "name": "GMAIL - Notificar por Correo (fallback formulario)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        320,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "update",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Tickets"
+        },
+        "columns": {
+          "value": {
+            "id": "={{ $json.ticket_record_id }}",
+            "Respuesta final enviada": "={{ $json.final_response }}",
+            "Estado": "={{ $json.requires_hitl ? 'Resuelto' : 'Resuelto' }}"
+          }
+        }
+      },
+      "id": "71d63645-73f9-4eb2-a073-4128e9bce015",
+      "name": "AIR - Registrar Respuesta Final y Estado",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        860,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ad36ed79-cc60-4d48-8fde-59acfc830f64",
+      "name": "RETURN - Fin Notificación",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "TRG - Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "SWITCH - Enrutar por Canal de Origen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Enrutar por Canal de Origen": {
+      "main": [
+        [
+          {
+            "node": "GMAIL - Responder en Hilo Original",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Responder en Hilo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF - Dentro de Ventana 24h WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "GMAIL - Notificar por Correo (fallback formulario)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Dentro de Ventana 24h WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Enviar Mensaje Libre WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP - Enviar Plantilla Aprobada Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMAIL - Responder en Hilo Original": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Responder en Hilo": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Enviar Mensaje Libre WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Enviar Plantilla Aprobada Meta": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMAIL - Notificar por Correo (fallback formulario)": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar Respuesta Final y Estado": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Notificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "9f76f0b3-1bea-4b4c-b055-4fea0d78d6dd",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "status": "logica-completa-pendiente-credenciales-reales"
+  },
+  "id": "d89e25bb-ba65-4d02-8831-74af5d944661",
+  "tags": [
+    "ai-service-desk-enterprise",
+    "WF-07"
+  ]
+}

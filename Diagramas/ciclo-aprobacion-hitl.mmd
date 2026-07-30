@@ -1,0 +1,13 @@
+%% Ciclo de aprobación Human in the Loop — AI Service Desk Enterprise
+
+stateDiagram-v2
+    [*] --> Pendiente
+    Pendiente --> Aprobada: Aprobar
+    Pendiente --> Editada: Editar
+    Pendiente --> Rechazada: Rechazar
+    Pendiente --> Vencida: Sin respuesta
+    Vencida --> Escalada
+    Escalada --> Pendiente
+    Aprobada --> Ejecutada
+    Editada --> Ejecutada
+    Rechazada --> Asignado_a_agente

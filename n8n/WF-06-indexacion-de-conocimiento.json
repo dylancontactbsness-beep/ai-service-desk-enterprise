@@ -1,0 +1,260 @@
+{
+  "name": "WF-06 - Indexación de Conocimiento",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-06 - Indexación de Conocimiento\n\nSincroniza periódicamente los artículos publicados de Notion hacia la base vectorial, respetando el estado de vigencia (published / deprecated).\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 280,
+        "width": 440
+      },
+      "id": "35f4b8f3-5155-444d-a279-4a9ac38f216b",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "={{ $env.KNOWLEDGE_SYNC_CRON }}"
+            }
+          ]
+        }
+      },
+      "id": "f77ec99c-b200-42a8-8cf6-6e17bdd30b9e",
+      "name": "TRG - Schedule Trigger (diario)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/databases/{{ $env.NOTION_KNOWLEDGE_DB_ID }}/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "filter",
+              "value": "={{ { property: 'Estado', select: { equals: 'Publicado' } } }}"
+            }
+          ]
+        }
+      },
+      "id": "e75a5c78-9645-4d9e-981b-982b0dfa6a09",
+      "name": "HTTP - Obtener Páginas Publicadas de Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Divide cada artículo en fragmentos semánticos de tamaño controlado (evita chunks gigantes).\nconst maxChars = parseInt($env.CHUNK_MAX_CHARS || '1200', 10);\nconst out = [];\nfor (const page of ($json.results || [])) {\n  const text = page.plain_text || '';\n  for (let i = 0; i < text.length; i += maxChars) {\n    out.push({ json: { knowledge_id: page.id, chunk: text.slice(i, i + maxChars), version: page.last_edited_time } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "9b3f2c12-137d-4252-bf9d-846eeeb779e7",
+      "name": "CODE - Chunking de Contenido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EMBEDDINGS_API_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $env.EMBEDDINGS_MODEL }}"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.chunk }}"
+            }
+          ]
+        }
+      },
+      "id": "8ed3a717-e028-448e-bf5d-374065b39bae",
+      "name": "HTTP - Generar Embeddings por Chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/knowledge_vectors",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "knowledge_id",
+              "value": "={{ $json.knowledge_id }}"
+            },
+            {
+              "name": "embedding",
+              "value": "={{ $json.data[0].embedding }}"
+            },
+            {
+              "name": "version",
+              "value": "={{ $json.version }}"
+            }
+          ]
+        }
+      },
+      "id": "65489d61-6a25-4f27-890c-d67e79d14bcc",
+      "name": "HTTP - Upsert en Base Vectorial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "upsert",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Knowledge Articles"
+        },
+        "columns": {
+          "value": {
+            "Knowledge ID": "={{ $json.knowledge_id }}",
+            "Versión": "={{ $json.version }}",
+            "Indexado": true
+          }
+        }
+      },
+      "id": "0b963f7d-d439-4b5b-bbee-0e978f9aaded",
+      "name": "AIR - Actualizar Índice Knowledge Articles",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "01b9b275-11d9-4972-b867-d9b62a259e4b",
+      "name": "RETURN - Fin Indexación",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "TRG - Schedule Trigger (diario)": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Obtener Páginas Publicadas de Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Obtener Páginas Publicadas de Notion": {
+      "main": [
+        [
+          {
+            "node": "CODE - Chunking de Contenido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Chunking de Contenido": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Generar Embeddings por Chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Generar Embeddings por Chunk": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Upsert en Base Vectorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Upsert en Base Vectorial": {
+      "main": [
+        [
+          {
+            "node": "AIR - Actualizar Índice Knowledge Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Actualizar Índice Knowledge Articles": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Indexación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "0429d091-8f1c-48aa-bf5d-725ffade8649",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "status": "logica-completa-pendiente-credenciales-reales"
+  },
+  "id": "ea802adf-38b6-4996-af79-06760db6a66b",
+  "tags": [
+    "ai-service-desk-enterprise",
+    "WF-06"
+  ]
+}

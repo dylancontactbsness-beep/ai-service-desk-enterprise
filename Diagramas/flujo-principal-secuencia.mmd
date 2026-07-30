@@ -1,0 +1,26 @@
+%% Flujo principal (secuencia) — AI Service Desk Enterprise
+
+sequenceDiagram
+    participant U as Usuario
+    participant C as Canal
+    participant N as n8n
+    participant A as Airtable
+    participant R as RAG + LLM
+    participant H as Aprobador
+
+    U->>C: Envía solicitud
+    C->>N: Evento o webhook
+    N->>A: Crea ticket preliminar
+    N->>R: Clasifica y busca conocimiento
+    R-->>N: JSON, confianza y fuentes
+    N->>A: Guarda decisión IA y actualiza ticket
+
+    alt Caso seguro
+        N->>C: Envía respuesta automatizada
+        N->>A: Registra resolución
+    else Caso crítico o ambiguo
+        N->>H: Solicita aprobación HITL
+        H-->>N: Aprueba, edita, rechaza o escala
+        N->>C: Envía respuesta autorizada
+        N->>A: Registra auditoría
+    end

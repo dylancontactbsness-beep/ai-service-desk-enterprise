@@ -1,0 +1,412 @@
+{
+  "name": "WF-08 - Manejo Global de Errores",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-08 - Manejo Global de Errores\n\nConfigurado como Error Workflow global de la instancia n8n (Settings → Workflows → Error Workflow). Clasifica, registra, reintenta con backoff exponencial (máx. MAX_RETRIES) o escala.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 320,
+        "width": 460
+      },
+      "id": "9ef0b359-36f7-4dc0-b657-adc0f0780f54",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "0e2d8f76-510c-49d9-95c3-d4a861579c54",
+      "name": "TRG - Error Trigger Global",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Clasifica el error según el catálogo de la sección 13 de la documentación técnica.\n// CORREGIDO (hallazgo de auditoría #1): se conserva workflow_id (para reintentar el workflow\n// correcto vía Execute Workflow) por separado de workflow_name (solo para mensajes legibles).\nconst err = $json.execution?.error || $json.error || {};\nconst httpCode = err.httpCode || err.statusCode;\nlet type = 'UNEXPECTED', retryable = false, severity = 'ERROR';\nif ([500,502,503,504].includes(httpCode) || err.message?.includes('timeout')) { type='TRANSIENT_5XX'; retryable=true; }\nelse if (httpCode === 429) { type='RATE_LIMIT'; retryable=true; }\nelse if ([401,403].includes(httpCode)) { type='AUTH_ERROR'; retryable=false; severity='CRITICAL'; }\nelse if (err.message?.includes('JSON')) { type='INVALID_AI_OUTPUT'; retryable=true; }\nelse if (err.message?.includes('RAG') || err.message?.includes('vector')) { type='RAG_UNAVAILABLE'; retryable=false; severity='CRITICAL'; }\nreturn [{ json: {\n  correlation_id: $json.execution?.customData?.correlation_id || null,\n  workflow_id: $json.workflow?.id,\n  workflow_name: $json.workflow?.name,\n  execution_id: $json.execution?.id,\n  failed_node: $json.execution?.lastNodeExecuted,\n  error_type: type, error_code: httpCode || null, severity, retryable,\n  retry_count: $json.execution?.customData?.retry_count || 0,\n} }];\n"
+      },
+      "id": "fe74d9ec-144d-49ad-b4d8-52b19743f8c9",
+      "name": "CODE - Clasificar Tipo y Severidad",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        60,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Integration Logs"
+        },
+        "columns": {
+          "value": {
+            "Correlation ID": "={{ $json.correlation_id }}",
+            "Workflow": "={{ $json.workflow_name }}",
+            "Nodo fallido": "={{ $json.failed_node }}",
+            "Tipo de error": "={{ $json.error_type }}",
+            "Severidad": "={{ $json.severity }}",
+            "Reintentable": "={{ $json.retryable }}"
+          }
+        }
+      },
+      "id": "13d5eed4-6b04-46c3-8583-66984c438f2b",
+      "name": "AIR - Registrar en Integration Logs",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "195bd1d1-b6de-46f9-844d-64715435c10d",
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "22525e31-12fe-46e5-ad1b-ddea963fa49e",
+      "name": "IF - Es Reintentable",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        580,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "f57744b9-cc77-4520-b48e-a020a6ecc94b",
+              "leftValue": "={{ $json.retry_count }}",
+              "rightValue": "={{ $env.MAX_RETRIES }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dae4ae15-4136-4160-9e55-dc9b9c64ffff",
+      "name": "IF - Reintentos Disponibles",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        840,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ Math.pow(2, $json.retry_count) * Number($env.BACKOFF_BASE_SECONDS || 5) }}",
+        "unit": "seconds"
+      },
+      "id": "caa52c92-7edd-45db-a358-683b78c6ad63",
+      "name": "WAIT - Backoff Exponencial",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "value": "={{ $json.workflow_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "7418e663-4738-474a-b5b7-c588f7e91dae",
+      "name": "EXEC - Reintentar Workflow Original",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channelId": "={{ $env.SLACK_ADMIN_CHANNEL }}",
+        "text": "={{ 'Reintentos agotados para ' + $json.workflow_name + ' (' + $json.error_type + ')' }}"
+      },
+      "id": "b90710c8-f7b6-4266-ab75-97a990c4fd1c",
+      "name": "SLACK - Escalar Reintentos Agotados",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "outputKey": "AuthError",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "d15745e1-cd4e-4603-a3b3-7584013c22cf",
+                    "leftValue": "={{ $json.error_type }}",
+                    "rightValue": "AUTH_ERROR",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "RagUnavailable",
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "d591e4ad-8173-49ab-9d24-815ba7e5942d",
+                    "leftValue": "={{ $json.error_type }}",
+                    "rightValue": "RAG_UNAVAILABLE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "Inesperado"
+        }
+      },
+      "id": "f5b00d31-0968-4d7d-8f28-0a32ecb28cd9",
+      "name": "SWITCH - Tipo de Bloqueo (no reintentable)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        840,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channelId": "={{ $env.SLACK_ADMIN_CHANNEL }}",
+        "text": "={{ 'Bloqueo de integracion (' + $json.error_type + ') en ' + $json.workflow_name }}"
+      },
+      "id": "eb19796f-fce3-4f39-a099-aaa4728f693d",
+      "name": "SLACK - Notificar Administrador",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "2ab5da6a-bc29-479c-a6dc-147a1bdf4c73",
+      "name": "RETURN - Fin Manejo de Error",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "TRG - Error Trigger Global": {
+      "main": [
+        [
+          {
+            "node": "CODE - Clasificar Tipo y Severidad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Clasificar Tipo y Severidad": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar en Integration Logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar en Integration Logs": {
+      "main": [
+        [
+          {
+            "node": "IF - Es Reintentable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Es Reintentable": {
+      "main": [
+        [
+          {
+            "node": "IF - Reintentos Disponibles",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SWITCH - Tipo de Bloqueo (no reintentable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Reintentos Disponibles": {
+      "main": [
+        [
+          {
+            "node": "WAIT - Backoff Exponencial",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Escalar Reintentos Agotados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WAIT - Backoff Exponencial": {
+      "main": [
+        [
+          {
+            "node": "EXEC - Reintentar Workflow Original",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EXEC - Reintentar Workflow Original": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Manejo de Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Escalar Reintentos Agotados": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Manejo de Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Tipo de Bloqueo (no reintentable)": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Notificar Administrador",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Notificar Administrador",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Notificar Administrador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Notificar Administrador": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Manejo de Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d1c86697-bcff-49a7-b922-08ddf9577b9e",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "status": "logica-completa-pendiente-credenciales-reales"
+  },
+  "id": "62e71251-2c9a-4991-9f50-dd3fd30af7ac",
+  "tags": [
+    "ai-service-desk-enterprise",
+    "WF-08"
+  ]
+}
