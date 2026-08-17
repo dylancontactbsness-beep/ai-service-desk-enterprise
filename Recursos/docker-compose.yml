@@ -49,6 +49,8 @@ services:
     restart: unless-stopped
     ports:
       - "5678:5678"
+    env_file:
+      - .env
     environment: &n8n-env
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
@@ -74,6 +76,8 @@ services:
     image: n8nio/n8n:latest
     restart: unless-stopped
     command: worker
+    env_file:
+      - .env
     environment:
       <<: *n8n-env
     depends_on:
