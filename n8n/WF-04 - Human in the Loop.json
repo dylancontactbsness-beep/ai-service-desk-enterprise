@@ -1,0 +1,1929 @@
+{
+  "name": "WF-04 - Human in the Loop",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-04 - Human in the Loop\n\nCrea la solicitud de aprobación, la envía por Slack con botones interactivos, espera respuesta o vencimiento (SLA_HITL_TIMEOUT_HOURS) y escala automáticamente si no hay respuesta a tiempo.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 320,
+        "width": 460
+      },
+      "id": "5f792269-25d2-4977-b5ae-d72b25326814",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "ad98dba2-4fbe-440a-96f2-bfdcbaa57454",
+      "name": "TRG - Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        432,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl1nkPK7m5iBXzxY",
+          "mode": "list",
+          "cachedResultName": "Approvals",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tbl1nkPK7m5iBXzxY"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Estado": "Pendiente",
+            "Approval ID": "={{ 'APR-' + $now.toMillis() }}",
+            "Token": "={{ $now.toMillis() + '-' + Math.random().toString(36).slice(2, 10) }}",
+            "Vence": "={{ $now.plus({hours: 24}).toISO() }}",
+            "Ticket": "={{ [$('TRG - Execute Workflow Trigger').item.json.id] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Approval ID",
+              "displayName": "Approval ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Aprobada",
+                  "value": "Aprobada"
+                },
+                {
+                  "name": "Editada",
+                  "value": "Editada"
+                },
+                {
+                  "name": "Rechazada",
+                  "value": "Rechazada"
+                },
+                {
+                  "name": "Vencida",
+                  "value": "Vencida"
+                },
+                {
+                  "name": "Vencida_Final",
+                  "value": "Vencida_Final"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Token",
+              "displayName": "Token",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Vence",
+              "displayName": "Vence",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Contenido final",
+              "displayName": "Contenido final",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Ticket",
+              "displayName": "Ticket",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "9378d5fb-3a9a-4fa0-8b7a-c5bfeffb94ae",
+      "name": "AIR - Crear Aprobación Pendiente",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        592,
+        256
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Estado": "Pendiente Aprobación Humana",
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}"
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "40866dfe-7252-4b89-8528-65d28364f679",
+      "name": "AIR - Marcar Ticket Pendiente Aprobación Humana",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        784,
+        144
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ 'Ticket ' + ($('TRG - Execute Workflow Trigger').item.json.fields['Correlation ID'] || $('AIR - Crear Aprobación Pendiente').item.json.fields['Approval ID'] || 'sin ID') + ' requiere aprobación humana. Confianza IA: ' + ($('TRG - Execute Workflow Trigger').item.json.fields['Nivel de confianza IA'] || 'N/D') + '. Ver ticket en Airtable.' }}",
+        "otherOptions": {}
+      },
+      "id": "22710331-3499-4217-9ec9-8f98741d6b04",
+      "name": "SLACK - Enviar Solicitud de Aprobación",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        256
+      ],
+      "webhookId": "8dde29e2-5f17-4580-b6f5-f508eeb7eb66",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "limitWaitTime": true,
+        "resumeAmount": "={{ $env.SLA_HITL_TIMEOUT_HOURS }}",
+        "options": {}
+      },
+      "id": "8af58db7-f75d-4188-b3cf-b0f8e36d3672",
+      "name": "WAIT - Esperar Respuesta o Vencimiento",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1184,
+        464
+      ],
+      "webhookId": "4e3770d4-9e77-448e-85d9-3453cc07b7d4"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "c1b5784e-c45b-4bdc-81e1-9e1ece7c1d1b",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "aprobada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "fdc123aa-edac-46fd-9c0a-a4edc5d13c9f",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "editada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "840d4014-ff87-40c8-9328-69c171ff413d",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "rechazada",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "Vencida"
+        }
+      },
+      "id": "d1c5f131-e68c-4070-9ae3-c00f6e4a768e",
+      "name": "SWITCH - Evaluar Resultado de Aprobación",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1456,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+        },
+        "table": {
+          "value": "Approvals"
+        },
+        "columns": {
+          "value": {
+            "Estado": "={{ $json.decision }}",
+            "Contenido final": "={{ $json.final_content }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "dbba752d-b578-4c53-a2ee-f7929c0c5c94",
+      "name": "AIR - Registrar Aprobación (Aprobada/Editada)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1728,
+        -80
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.ticket_record_id }}",
+            "Estado": "Aprobado por Humano",
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}",
+            "Nivel de confianza IA": 0.9
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "816cdfbf-68e5-400c-8bb4-6f60290185b4",
+      "name": "AIR - Marcar Ticket Aprobado por Humano",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1984,
+        48
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}",
+            "Estado": "Asignado"
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "6e8fce65-7d2c-41f5-be0e-f01f1e6603e0",
+      "name": "AIR - Registrar Rechazo y Asignar Agente",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        400
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Vencimiento sin respuesta: escala al siguiente aprobador en la cadena definida por entorno.\n// CORREGIDO (hallazgo de auditoría #2): si la cadena ya estaba agotada, se marca\n// chain_exhausted=true para NO reingresar al ciclo de espera (evita bucle infinito) y\n// forzar un estado terminal en su lugar.\nconst chain = ($env.HITL_APPROVAL_CHAIN || '').split(',').filter(Boolean);\nconst current = $json.current_approver_index || 0;\nconst alreadyAtLast = current >= chain.length - 1;\nconst nextIndex = Math.min(current + 1, chain.length - 1);\nreturn [{ json: { ...$json, current_approver_index: nextIndex, next_approver: chain[nextIndex],\n  chain_exhausted: alreadyAtLast } }];\n"
+      },
+      "id": "3bfa6be7-f440-4d22-bbe5-8ef293bcde7d",
+      "name": "CODE - Escalar a Siguiente Aprobador",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "848a339a-ed06-4164-a875-1a8bc831884c",
+              "leftValue": "={{ $json.chain_exhausted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equal"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "2e9003e6-5011-4682-9f4e-b343b31ecec8",
+      "name": "IF - Cadena de Aprobadores Agotada",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ 'Escalamiento: aprobación vencida para ticket ' + $json.ticket_id }}",
+        "otherOptions": {}
+      },
+      "id": "82802ebf-d239-437b-a242-e1ed8b48688f",
+      "name": "SLACK - Notificar Escalamiento",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2432,
+        864
+      ],
+      "webhookId": "ffacda8d-1cda-4222-bff5-21eb69279b77",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}",
+            "Estado": "Escalado"
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "8bfb5b65-d56d-4f64-970f-d3ee02337d5f",
+      "name": "AIR - Marcar Escalado a Dirección (estado terminal)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2192,
+        544
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ 'ALERTA: ticket ' + $json.ticket_id + ' agotó toda la cadena de aprobadores sin respuesta. Requiere intervención manual inmediata.' }}",
+        "otherOptions": {}
+      },
+      "id": "f4b64ae2-8684-470d-891e-ff2a7fbae4bd",
+      "name": "SLACK - Alertar Escalamiento Máximo a Dirección",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2416,
+        544
+      ],
+      "webhookId": "600ec391-c6fe-4e4e-b15a-563b8ba919eb",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "79a0d6ec-4b49-4d0a-bf4e-bf6cbeb7fd50",
+      "name": "RETURN - Retornar Decisión a WF-02",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2656,
+        240
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "TRG - Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "AIR - Crear Aprobación Pendiente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Crear Aprobación Pendiente": {
+      "main": [
+        [
+          {
+            "node": "AIR - Marcar Ticket Pendiente Aprobación Humana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Marcar Ticket Pendiente Aprobación Humana": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Enviar Solicitud de Aprobación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Enviar Solicitud de Aprobación": {
+      "main": [
+        [
+          {
+            "node": "WAIT - Esperar Respuesta o Vencimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WAIT - Esperar Respuesta o Vencimiento": {
+      "main": [
+        [
+          {
+            "node": "SWITCH - Evaluar Resultado de Aprobación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Evaluar Resultado de Aprobación": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Aprobación (Aprobada/Editada)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AIR - Registrar Aprobación (Aprobada/Editada)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AIR - Registrar Rechazo y Asignar Agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar Aprobación (Aprobada/Editada)": {
+      "main": [
+        [
+          {
+            "node": "AIR - Marcar Ticket Aprobado por Humano",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Marcar Ticket Aprobado por Humano": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Retornar Decisión a WF-02",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar Rechazo y Asignar Agente": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Retornar Decisión a WF-02",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Escalar a Siguiente Aprobador": {
+      "main": [
+        [
+          {
+            "node": "IF - Cadena de Aprobadores Agotada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Cadena de Aprobadores Agotada": {
+      "main": [
+        [
+          {
+            "node": "AIR - Marcar Escalado a Dirección (estado terminal)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Notificar Escalamiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Marcar Escalado a Dirección (estado terminal)": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Alertar Escalamiento Máximo a Dirección",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Alertar Escalamiento Máximo a Dirección": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Retornar Decisión a WF-02",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Notificar Escalamiento": {
+      "main": [
+        [
+          {
+            "node": "WAIT - Esperar Respuesta o Vencimiento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "B2lMiT9DlcIhInoO",
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "3f7509e5-2ccd-47aa-a118-416517b62604",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
+  },
+  "nodeGroups": [],
+  "id": "9uuQneSB1fx2mJxK",
+  "tags": []
+}

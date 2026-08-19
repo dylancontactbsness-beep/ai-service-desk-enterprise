@@ -1,0 +1,779 @@
+{
+  "name": "WF-05 - Gestión SLA y Escalamientos",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-05 - Gestión SLA y Escalamientos\n\nCorre en intervalos programados (cron dinámico), revisa tickets abiertos contra su SLA Policy y alerta o escala según severidad.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 300,
+        "width": 440
+      },
+      "id": "823b0f91-74c8-4274-82ea-e56fa96b6b9b",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "={{ $env.SLA_CHECK_INTERVAL_CRON }}"
+            }
+          ]
+        }
+      },
+      "id": "15584bfc-5b5a-40f6-9383-dd34895d4d8f",
+      "name": "TRG - Schedule Trigger (cron dinámico)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "filterByFormula": "={{ 'NOT({Estado} = \"Cerrado\")' }}",
+        "options": {}
+      },
+      "id": "b7d17824-0093-47a6-8bd9-c34f9f417001",
+      "name": "AIR - Obtener Tickets Abiertos",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        752,
+        240
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calcula minutos restantes contra la SLA Policy asociada a la prioridad del ticket.\nconst now = new Date();\nreturn items.map(it => {\n  const deadline = new Date(it.json.sla_deadline);\n  const minutesLeft = (deadline - now) / 60000;\n  const warnThreshold = parseInt($env.SLA_WARNING_THRESHOLD_MIN || '30', 10);\n  let status = 'ok';\n  if (minutesLeft < 0) status = 'vencido';\n  else if (minutesLeft <= warnThreshold) status = 'en_riesgo';\n  return { json: { ...it.json, minutes_left: minutesLeft, sla_status: status } };\n});\n"
+      },
+      "id": "8758441a-e9ca-40ca-be6f-3ae623e2fbda",
+      "name": "CODE - Calcular Tiempo Restante vs SLA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "2d61a63d-fb27-4255-867c-ef05621b32bf",
+              "leftValue": "={{ $json.sla_status }}",
+              "rightValue": "en_riesgo",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "d6e10bfa-3075-4c80-a345-3da78d629efb",
+              "leftValue": "={{ $json.sla_status }}",
+              "rightValue": "vencido",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "390716c8-573e-44b3-ae34-2a1dcceaab11",
+      "name": "IF - En Riesgo o Vencido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "ccbc9767-eb13-48a0-8b10-4452a11ca586",
+                    "leftValue": "={{ $json.sla_status }}",
+                    "rightValue": "en_riesgo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "Vencido"
+        }
+      },
+      "id": "6d707c3c-9703-4dfb-a16d-f0571876bb4b",
+      "name": "SWITCH - Evaluar Severidad",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1520,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ 'SLA en riesgo para ticket ' + $json.ticket_id + ' (' + Math.round($json.minutes_left) + ' min restantes)' }}",
+        "otherOptions": {}
+      },
+      "id": "b2036f30-ba65-4130-a32b-4a15f012b7d2",
+      "name": "SLACK - Alertar Agente Asignado",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        80
+      ],
+      "webhookId": "2723bfa2-841e-44b6-a5f7-587cb2510ade",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Estado": "Escalado",
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}"
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ccb9f1d5-7f83-4265-b0b1-9ba2f5e51137",
+      "name": "AIR - Marcar Escalado",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        288
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ 'SLA VENCIDO para ticket ' + $json.ticket_id }}",
+        "otherOptions": {}
+      },
+      "id": "dc5d8f40-9a2d-4a32-823f-64334b7281c1",
+      "name": "SLACK - Alertar Supervisor",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2048,
+        288
+      ],
+      "webhookId": "7a29990a-67a1-4deb-8847-f961f199cb18",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl1uwumbgwOptruq",
+          "mode": "list",
+          "cachedResultName": "Ticket Events",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tbl1uwumbgwOptruq"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "Correlation ID": "={{ $json.correlation_id }}",
+            "Evento": "={{ 'SLA ' + $json.sla_status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Event ID",
+              "displayName": "Event ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Evento",
+              "displayName": "Evento",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Detalle",
+              "displayName": "Detalle",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Ticket",
+              "displayName": "Ticket",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a46ce65b-14fd-4503-83d2-f0d1df366df5",
+      "name": "AIR - Registrar Evento SLA",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2304,
+        288
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "f4027cec-9673-4476-8749-ac3bc36824aa",
+      "name": "RETURN - Sin Acción (dentro de SLA)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        432
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "TRG - Schedule Trigger (cron dinámico)": {
+      "main": [
+        [
+          {
+            "node": "AIR - Obtener Tickets Abiertos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Obtener Tickets Abiertos": {
+      "main": [
+        [
+          {
+            "node": "CODE - Calcular Tiempo Restante vs SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Calcular Tiempo Restante vs SLA": {
+      "main": [
+        [
+          {
+            "node": "IF - En Riesgo o Vencido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - En Riesgo o Vencido": {
+      "main": [
+        [
+          {
+            "node": "SWITCH - Evaluar Severidad",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RETURN - Sin Acción (dentro de SLA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Evaluar Severidad": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Alertar Agente Asignado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Marcar Escalado": {
+      "main": [
+        [
+          {
+            "node": "SLACK - Alertar Supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Alertar Agente Asignado": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Evento SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Alertar Supervisor": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Evento SLA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "B2lMiT9DlcIhInoO",
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "3136cd76-eebc-423f-9d45-704772578de5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
+  },
+  "nodeGroups": [],
+  "id": "4dIgpHJNfetyCkOX",
+  "tags": []
+}

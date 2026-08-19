@@ -1,0 +1,504 @@
+{
+  "name": "WF-06 - Indexación de Conocimiento",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-06 - Indexación de Conocimiento\n\nSincroniza periódicamente los artículos publicados de Notion hacia la base vectorial, respetando el estado de vigencia (published / deprecated).\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 280,
+        "width": 440
+      },
+      "id": "acbbc347-7f6e-4eb7-8078-c1492ef6a13c",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "={{ $env.KNOWLEDGE_SYNC_CRON }}"
+            }
+          ]
+        }
+      },
+      "id": "20ccdf82-2c79-472e-a1fd-3cd7230b662e",
+      "name": "TRG - Schedule Trigger (diario)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/databases/3ab92d0c91b080d6bbd7cfaf99ac0445/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "filter",
+              "value": "={{ { property: 'Estado', select: { equals: 'Publicado' } } }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e6a6e59c-dea4-4893-a13f-0f4a6a4b6331",
+      "name": "HTTP - Obtener Páginas Publicadas de Notion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        96
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OE1YwkqTqGYdlwC9",
+          "name": "Notion - Integration Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const maxChars = parseInt($env.CHUNK_MAX_CHARS || '1200', 10);\nconst metaItems = $('CODE - Aplanar Resultados de Notion').all();\nconst blockItems = $input.all();\n\nconst out = [];\nblockItems.forEach((item, idx) => {\n  const meta = metaItems[idx]?.json || {};\n  const blocks = item.json.results || [];\n  const textParts = [];\n  for (const block of blocks) {\n    const type = block.type;\n    const richText = block[type]?.rich_text || [];\n    const text = richText.map(t => t.plain_text || '').join('');\n    if (text) textParts.push(text);\n  }\n  const fullText = textParts.join('\\n\\n');\n  for (let i = 0; i < fullText.length; i += maxChars) {\n    out.push({ json: { knowledge_id: meta.knowledge_id, chunk: fullText.slice(i, i + maxChars), version: meta.last_edited_time } });\n  }\n});\nreturn out;"
+      },
+      "id": "d795a8b5-8fef-498b-a21c-527b0769b337",
+      "name": "CODE - Chunking de Contenido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EMBEDDINGS_API_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"{{ $env.EMBEDDINGS_MODEL }}\",\n  \"texts\": [{{ JSON.stringify($json.chunk) }}],\n  \"input_type\": \"search_document\"\n}",
+        "options": {}
+      },
+      "id": "426e40ef-7e31-471b-98af-d374833051fd",
+      "name": "HTTP - Generar Embeddings por Chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        224
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1VbExfNMRjim6DqT",
+          "name": "Cohere - AI Provider Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/knowledge_vectors?on_conflict=knowledge_id,chunk_index",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "knowledge_id",
+              "value": "={{ $('CODE - Chunking de Contenido').item.json.knowledge_id }}"
+            },
+            {
+              "name": "content",
+              "value": "={{ $('CODE - Chunking de Contenido').item.json.chunk }}"
+            },
+            {
+              "name": "chunk_index",
+              "value": "0"
+            },
+            {
+              "name": "embedding",
+              "value": "={{ $json.embeddings.float[0] }}"
+            },
+            {
+              "name": "version",
+              "value": "={{ $('CODE - Chunking de Contenido').item.json.version }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ced5ab20-6026-41d8-a57f-12f7c6833cde",
+      "name": "HTTP - Upsert en Base Vectorial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1936,
+        224
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1VbExfNMRjim6DqT",
+          "name": "Cohere - AI Provider Auth"
+        },
+        "httpCustomAuth": {
+          "id": "Mizpo7PVLXyz5ZRD",
+          "name": "Supabase_credencial"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl1qlgutvlnhkYUK",
+          "mode": "list",
+          "cachedResultName": "Knowledge Articles",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tbl1qlgutvlnhkYUK"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Knowledge ID": "={{ $json.knowledge_id }}",
+            "Última edición": "={{ $json.version }}",
+            "Indexado": "={{ true }}"
+          },
+          "matchingColumns": [
+            "Knowledge ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Knowledge ID",
+              "displayName": "Knowledge ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Título",
+              "displayName": "Título",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Publicado",
+                  "value": "Publicado"
+                },
+                {
+                  "name": "Borrador",
+                  "value": "Borrador"
+                },
+                {
+                  "name": "Obsoleto",
+                  "value": "Obsoleto"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Versión",
+              "displayName": "Versión",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Indexado",
+              "displayName": "Indexado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Última edición",
+              "displayName": "Última edición",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Tickets",
+              "displayName": "Tickets",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "b4d0fbc0-aae5-4aab-a6bd-37fa83d89327",
+      "name": "AIR - Actualizar Índice Knowledge Articles",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        2208,
+        224
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "be8b583f-872b-40c5-9154-144948c74136",
+      "name": "RETURN - Fin Indexación",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2464,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.notion.com/v1/blocks/{{ $json.page_id }}/children",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1104,
+        -32
+      ],
+      "id": "d8f141e1-bc8f-4892-8239-9b2ce079bbbe",
+      "name": "HTTP - Obtener Contenido de Página",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OE1YwkqTqGYdlwC9",
+          "name": "Notion - Integration Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Convierte la lista de páginas en items individuales para pedir el contenido de cada una\nconst pages = $json.results || [];\nreturn pages.map(page => ({\n  json: {\n    page_id: page.id,\n    knowledge_id: page.properties?.['Knowledge ID']?.rich_text?.[0]?.plain_text\n               || page.properties?.['Knowledge ID']?.title?.[0]?.plain_text\n               || page.id,\n    last_edited_time: page.last_edited_time\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        448
+      ],
+      "id": "d715caae-7999-42fe-843f-a033f327b0d8",
+      "name": "CODE - Aplanar Resultados de Notion"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "TRG - Schedule Trigger (diario)": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Obtener Páginas Publicadas de Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Obtener Páginas Publicadas de Notion": {
+      "main": [
+        [
+          {
+            "node": "CODE - Aplanar Resultados de Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Chunking de Contenido": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Generar Embeddings por Chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Generar Embeddings por Chunk": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Upsert en Base Vectorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Upsert en Base Vectorial": {
+      "main": [
+        [
+          {
+            "node": "AIR - Actualizar Índice Knowledge Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Actualizar Índice Knowledge Articles": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Indexación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Obtener Contenido de Página": {
+      "main": [
+        [
+          {
+            "node": "CODE - Chunking de Contenido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Aplanar Resultados de Notion": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Obtener Contenido de Página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "B2lMiT9DlcIhInoO",
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "949bcae8-720a-441e-b7b1-447e0e70dbb9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
+  },
+  "nodeGroups": [],
+  "id": "nS1UmVGxgGU62Kg1",
+  "tags": []
+}

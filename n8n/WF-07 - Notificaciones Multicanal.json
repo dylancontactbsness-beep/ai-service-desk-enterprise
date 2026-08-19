@@ -1,0 +1,593 @@
+{
+  "name": "WF-07 - Notificaciones Multicanal",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-07 - Notificaciones Multicanal\n\nEntrega la respuesta final por el canal de origen, preservando el hilo de conversación (gmail_thread_id / slack_thread_ts) y respetando la ventana de 24h de WhatsApp.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 300,
+        "width": 460
+      },
+      "id": "5eb0b5f5-d2eb-407f-96eb-d5b879bdc2c6",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -176,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "f8ced3c8-f4aa-4f2c-9685-df1123ebf1b3",
+      "name": "TRG - Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        368,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "73ebf06f-1d33-45ed-9075-dcb58df57098",
+                    "leftValue": "={{ $json.source_channel }}",
+                    "rightValue": "gmail",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "94f5fc2c-1c53-4944-9f16-b16adfeffe3e",
+                    "leftValue": "={{ $json.source_channel }}",
+                    "rightValue": "slack",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                }
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "b3e21569-6c47-47e6-855b-5b9daeab8afd",
+      "name": "SWITCH - Enrutar por Canal de Origen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        624,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $json.gmail_thread_id }}",
+        "message": "={{ $json.final_response }}",
+        "options": {}
+      },
+      "id": "2644da2b-dd46-4d8e-856b-e721a9c29810",
+      "name": "GMAIL - Responder en Hilo Original",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1008,
+        -128
+      ],
+      "webhookId": "6f2e29ee-4827-45b0-a537-5f249933ad2d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "3ZZcckPJAW7mzcqj",
+          "name": "Gmail OAuth - AI Service Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "text": "={{ $json.final_response }}",
+        "otherOptions": {}
+      },
+      "id": "0ac02b85-5859-4662-8b4c-c80ea8cce65e",
+      "name": "SLACK - Responder en Hilo",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        128
+      ],
+      "webhookId": "fe493f9d-2cc1-4784-8dbe-0b38d1d87040",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_solicitante || 'dylan.contactbsness@gmail.com' }}",
+        "subject": "={{ 'Respuesta a tu solicitud ' + $json.ticket_id }}",
+        "message": "={{ $json.final_response }}",
+        "options": {}
+      },
+      "id": "6505ec5c-bc57-4cbb-9ea6-17593f005384",
+      "name": "GMAIL - Notificar por Correo (fallback formulario)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1520,
+        320
+      ],
+      "webhookId": "13b68cfd-e5d6-4557-9f72-c12cff998ff0",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "3ZZcckPJAW7mzcqj",
+          "name": "Gmail OAuth - AI Service Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYZmbddG1KB28S4",
+          "mode": "list",
+          "cachedResultName": "Tickets",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblYZmbddG1KB28S4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Correlation ID": "={{ $('TRG - Execute Workflow Trigger').item.json.correlation_id }}",
+            "Estado": "Resuelto"
+          },
+          "matchingColumns": [
+            "Correlation ID"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Source Message ID",
+              "displayName": "Source Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Descripción original",
+              "displayName": "Descripción original",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "Pendiente Aprobación Humana",
+                  "value": "Pendiente Aprobación Humana"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Rechazado",
+                  "value": "Rechazado"
+                },
+                {
+                  "name": "Asignado",
+                  "value": "Asignado"
+                },
+                {
+                  "name": "En progreso",
+                  "value": "En progreso"
+                },
+                {
+                  "name": "Resuelto",
+                  "value": "Resuelto"
+                },
+                {
+                  "name": "Cerrado",
+                  "value": "Cerrado"
+                },
+                {
+                  "name": "Pendiente de solicitante",
+                  "value": "Pendiente de solicitante"
+                },
+                {
+                  "name": "Escalado",
+                  "value": "Escalado"
+                },
+                {
+                  "name": "Reabierto",
+                  "value": "Reabierto"
+                },
+                {
+                  "name": "Cancelado",
+                  "value": "Cancelado"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nivel de confianza IA",
+              "displayName": "Nivel de confianza IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta sugerida por IA",
+              "displayName": "Respuesta sugerida por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Respuesta final enviada",
+              "displayName": "Respuesta final enviada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Requiere HITL",
+              "displayName": "Requiere HITL",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Nota",
+              "displayName": "Nota",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Solicitante",
+              "displayName": "Solicitante",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Canal de entrada",
+              "displayName": "Canal de entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Categoría",
+              "displayName": "Categoría",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Agente asignado",
+              "displayName": "Agente asignado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Artículos RAG usados",
+              "displayName": "Artículos RAG usados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "AI Decisions",
+              "displayName": "AI Decisions",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Approvals",
+              "displayName": "Approvals",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "Ticket Events",
+              "displayName": "Ticket Events",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "8769ffe7-7354-4567-99fa-436e1d57a6b8",
+      "name": "AIR - Registrar Respuesta Final y Estado",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        112
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "6d9427a3-4e38-4cce-926f-4cfbc8c7f971",
+      "name": "RETURN - Fin Notificación",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1824,
+        240
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "TRG - Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "SWITCH - Enrutar por Canal de Origen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SWITCH - Enrutar por Canal de Origen": {
+      "main": [
+        [
+          {
+            "node": "GMAIL - Responder en Hilo Original",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SLACK - Responder en Hilo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMAIL - Responder en Hilo Original": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SLACK - Responder en Hilo": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMAIL - Notificar por Correo (fallback formulario)": {
+      "main": [
+        [
+          {
+            "node": "AIR - Registrar Respuesta Final y Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar Respuesta Final y Estado": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Fin Notificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "B2lMiT9DlcIhInoO",
+    "saveExecutionProgress": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "43b5f726-154d-4b36-aeea-64bd109c3347",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
+  },
+  "nodeGroups": [],
+  "id": "bRV3W9QEhiCJYTc6",
+  "tags": []
+}

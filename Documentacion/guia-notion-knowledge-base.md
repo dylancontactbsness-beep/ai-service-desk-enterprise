@@ -1,30 +1,36 @@
-# Guía: Crear la Base de Conocimiento en Notion
+# Base de Conocimiento en Notion
 
-Esta base es la fuente que `WF-06 - Indexación de Conocimiento` sincroniza hacia Supabase. El esquema de propiedades debe coincidir exactamente con lo que el workflow espera, porque `HTTP - Obtener Páginas Publicadas de Notion` filtra por la propiedad `Estado`.
+Notion es la fuente autoritativa del conocimiento que alimenta el motor RAG. WF-06 la sincroniza periódicamente hacia la base vectorial de Supabase, de modo que la latencia de la API de Notion no interviene en el tiempo de respuesta al usuario final.
 
-## Paso a paso
+**Database ID:** `3ab92d0c91b080d6bbd7cfaf99ac0445`
 
-1. En Notion, crea una nueva página → **+ New database - Full page**. Nómbrala `AI Service Desk — Base de Conocimiento`.
-2. Configura estas propiedades (Notion las llama "Properties"):
+---
 
-   | Propiedad | Tipo Notion | Valores / notas |
-   |---|---|---|
-   | `Name` (ya existe por defecto) | Title | Título del artículo |
-   | `Estado` | Select | Opciones: `Publicado`, `Borrador`, `Obsoleto` |
-   | `Categoría` | Select o Text | Debe alinearse con `Categories` de Airtable |
-   | `Knowledge ID` | Text | Identificador único estable (ej. `KB-001`); lo usa `knowledge_vectors.knowledge_id` en Supabase |
-   | `Última edición` | Last edited time | Automática de Notion |
+## Esquema de propiedades
 
-3. El **contenido de cada página** (el cuerpo, no las propiedades) es lo que se indexa. Escribe el procedimiento/política completo dentro de la página, no solo en las propiedades.
-4. Solo las páginas con `Estado = Publicado` se sincronizan; usa `Borrador` mientras editas y `Obsoleto` para retirar contenido del RAG sin borrar el historial.
+El esquema es un contrato: WF-06 filtra por la propiedad `Estado` y utiliza `Knowledge ID` como clave de correlación hacia Supabase y Airtable. Una discrepancia en los nombres impide la sincronización.
 
-## Conectar la integración
+| Propiedad | Tipo Notion | Función |
+|---|---|---|
+| `Name` | Title | Título del artículo |
+| `Estado` | Select | `Publicado` · `Borrador` · `Obsoleto` — solo se sincroniza `Publicado` |
+| `Categoría` | Select o Text | Alineada con la tabla `Categories` de Airtable |
+| `Knowledge ID` | Text | Identificador estable (formato `KB-nnn`) · clave compartida con `knowledge_vectors.knowledge_id` y con la tabla `Knowledge Articles` |
+| `Última edición` | Last edited time | Automática de Notion |
 
-1. Ve a https://www.notion.so/my-integrations → **New integration** → nómbrala `ai-service-desk-sync` → copia el **Internal Integration Token** (esto es tu `NOTION_API_TOKEN`).
-2. Abre la base de datos creada → botón `•••` → **Connections** → conecta la integración `ai-service-desk-sync`.
-3. Copia el ID de la base de datos desde la URL (`https://notion.so/<workspace>/<DATABASE_ID>?v=...`) → esto es tu `NOTION_KNOWLEDGE_DB_ID`.
+**El contenido indexado es el cuerpo de la página**, no sus propiedades. El procedimiento o política debe redactarse dentro de la página; las propiedades son únicamente metadatos de control.
 
-## Verificación rápida (sin n8n)
+El campo `Estado` opera como control de vigencia sin pérdida de historial: `Borrador` mantiene el artículo fuera del índice mientras se edita, y `Obsoleto` lo retira del RAG conservando el registro.
+
+---
+
+## Integración
+
+La integración `ai-service-desk-sync` se registra en Notion y se conecta explícitamente a la base de datos desde el menú `••• → Connections`. Sin esa conexión el token es válido pero carece de visibilidad sobre el contenido, y la consulta devuelve resultados vacíos sin error.
+
+El identificador requerido es el de la **base de datos**, obtenido de la URL, no el de la página que la contiene. La confusión entre ambos produce un error de recurso no encontrado.
+
+**Verificación independiente de n8n:**
 
 ```bash
 curl -s -X POST "https://api.notion.com/v1/databases/$NOTION_KNOWLEDGE_DB_ID/query" \
@@ -34,14 +40,33 @@ curl -s -X POST "https://api.notion.com/v1/databases/$NOTION_KNOWLEDGE_DB_ID/que
   -d '{"filter": {"property": "Estado", "select": {"equals": "Publicado"}}}'
 ```
 
-Si devuelve un JSON con `"results": [...]` y al menos un artículo en estado `Publicado`, la conexión está lista para que `WF-06` la use.
+Una respuesta con `"results"` no vacío y al menos un artículo en estado `Publicado` confirma que la conexión está operativa. La cabecera `Notion-Version` es obligatoria.
 
-## Contenido inicial sugerido (para tener algo que indexar en la primera corrida)
+---
 
-Crea al menos 3–5 páginas reales antes de ejecutar `WF-06` por primera vez, por ejemplo:
-- Política de restablecimiento de contraseña.
-- Procedimiento de solicitud de acceso a sistemas.
-- Política de reembolsos / disputas de facturación.
-- Preguntas frecuentes de onboarding.
+## Contenido de la base
 
-Sin contenido publicado, `WF-06` se ejecuta sin error pero no indexa nada, y `WF-03` marcará `rag_used: false` en todos los tickets (forzando HITL por diseño — ver `Documentacion/prompts/`).
+El sistema opera con cuatro artículos publicados, correspondientes a los procedimientos de mayor frecuencia en una mesa de ayuda:
+
+| Identificador | Contenido |
+|---|---|
+| `KB-001` | Política de restablecimiento de contraseña |
+| `KB-002` | Procedimiento de solicitud de acceso a sistemas |
+| `KB-003` | Política de reembolsos y disputas de facturación |
+| `KB-004` | Preguntas frecuentes de incorporación |
+
+---
+
+## Efecto de una base vacía
+
+Sin contenido publicado, WF-06 se ejecuta sin error pero no indexa nada. La consecuencia aguas abajo es que WF-03 registra `rag_used: false` en todas las decisiones y el guardrail deriva la totalidad de los tickets a revisión humana.
+
+Este comportamiento es intencional y no constituye un fallo: el diseño impide emitir respuestas automáticas sin fundamento documental. Durante la fase de integración, previa a la carga de la base vectorial, este mecanismo se manifestó de forma consistente y sirvió como verificación del guardrail.
+
+---
+
+## Sincronización
+
+WF-06 ejecuta según la expresión cron definida en `KNOWLEDGE_SYNC_CRON`. La secuencia consulta las páginas publicadas, aplana los resultados, extrae el contenido de cada página, lo fragmenta, genera embeddings por fragmento y escribe en Supabase mediante upsert idempotente.
+
+La restricción `unique(knowledge_id, chunk_index)` combinada con la cabecera `Prefer: resolution=merge-duplicates` permite reindexar un artículo modificado sin duplicar sus fragmentos ni acumular versiones obsoletas en el índice vectorial.

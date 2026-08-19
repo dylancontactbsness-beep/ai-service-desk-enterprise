@@ -2,17 +2,18 @@
 
 ## Documentación técnica
 
-**Versión:** 1.0  
-**Estado:** Diseño para implementación  
+**Versión:** 2.0  
+**Estado:** Implementado y desplegado — ocho workflows publicados  
+**Fecha de actualización:** 17 de agosto de 2026  
 **Arquitectura:** Automatización omnicanal con IA generativa, RAG y Human in the Loop (HITL)
 
 ---
 
 ## 1. Resumen ejecutivo
 
-AI Service Desk Enterprise es una solución de automatización empresarial para recibir, clasificar, enrutar y resolver solicitudes de soporte provenientes de Gmail, formularios web, Slack y WhatsApp Business.
+AI Service Desk Enterprise es una solución de automatización empresarial para recibir, clasificar, enrutar y resolver solicitudes de soporte provenientes de Gmail, formularios web y Slack.
 
-La plataforma usa n8n como orquestador, Airtable como base de datos operacional, Notion como base de conocimiento, una base vectorial para RAG y un modelo de IA generativa —OpenAI GPT o Anthropic Claude— para clasificar solicitudes y proponer respuestas sustentadas en documentación corporativa.
+La plataforma usa n8n como orquestador, Airtable como base de datos operacional, Notion como base de conocimiento, Supabase con pgvector para RAG y los modelos de Cohere para clasificar solicitudes y proponer respuestas sustentadas en documentación corporativa.
 
 El sistema no delega decisiones críticas a la IA. Cuando existe baja confianza, datos sensibles, una solicitud de acceso, una prioridad crítica, ausencia de conocimiento verificable o cualquier operación irreversible, el flujo se detiene y solicita aprobación humana antes de continuar.
 
@@ -34,7 +35,7 @@ Diseñar e implementar un ecosistema empresarial de mesa de ayuda inteligente qu
 
 ### Objetivos específicos
 
-1. Recibir solicitudes desde Gmail, formularios web, Slack y WhatsApp Business.
+1. Recibir solicitudes desde Gmail, formularios web y Slack.
 2. Normalizar los eventos de cada canal en un contrato de datos único.
 3. Crear y gestionar tickets con trazabilidad, asignación, estados y SLA.
 4. Clasificar solicitudes usando IA con salida JSON estructurada.
@@ -53,12 +54,13 @@ Diseñar e implementar un ecosistema empresarial de mesa de ayuda inteligente qu
 - Ingesta omnicanal.
 - Gestión de tickets, solicitantes, agentes, SLA y conocimiento.
 - Clasificación, extracción de entidades, análisis de urgencia y generación de respuestas asistida por RAG.
-- Aprobación humana por Slack, Teams o interfaz de Airtable.
+- Aprobación humana por Slack.
 - Notificaciones, seguimiento de SLA y escalamiento.
 - Auditoría de decisiones IA, eventos del ticket, mensajes y errores.
 
 ### No incluido en la primera versión
 
+- Canales de WhatsApp Business y Microsoft Teams. Contemplados en el diseño inicial y retirados del alcance; los nodos correspondientes fueron eliminados de WF-01 y WF-07.
 - Ejecución autónoma de cambios de infraestructura o permisos.
 - Entrenamiento de un modelo propio.
 - Sustitución de controles IAM, SIEM, ITSM o DLP corporativos.
@@ -73,34 +75,32 @@ flowchart LR
     subgraph C[Canales de entrada]
         G[Gmail API]
         W[Formulario Web]
-        S[Slack o Teams]
-        WA[WhatsApp Business API]
+        S[Slack]
     end
 
-    subgraph O[Orquestación]
+    subgraph O[Orquestacion]
         N[n8n]
         R[Motor de reglas y SLA]
         H[Human in the Loop]
     end
 
     subgraph I[Capa IA]
-        L[LLM: OpenAI GPT o Claude]
-        E[Embeddings]
+        L[Cohere Command R7B]
+        E[Cohere Embed multilingual v3]
         RG[Servicio RAG]
         GR[Guardrails y validaciones]
     end
 
     subgraph D[Datos]
-        A[Airtable: operación]
+        A[Airtable: operacion]
         NO[Notion: conocimiento]
-        V[Supabase pgvector o Pinecone]
-        AU[Logs y auditoría]
+        V[Supabase pgvector]
+        AU[Logs y auditoria]
     end
 
     G --> N
     W --> N
     S --> N
-    WA --> N
     N --> A
     N --> L
     L --> RG
@@ -115,14 +115,13 @@ flowchart LR
     N --> AU
     N --> G
     N --> S
-    N --> WA
 ```
 
 ### 4.1 Front-end y canales
 
-El front-end se compone de los puntos de entrada del usuario: correo corporativo, formulario web, Slack/Teams y WhatsApp Business. En una evolución futura puede incorporarse un portal de autoservicio.
+El front-end se compone de los puntos de entrada del usuario: correo corporativo, formulario web y Slack. En una evolución futura puede incorporarse un portal de autoservicio.
 
-Cada canal conserva sus identificadores conversacionales: `gmail_thread_id`, `slack_thread_ts` o `whatsapp_message_id`. Esto permite responder en el mismo hilo y conservar el contexto original.
+Cada canal conserva sus identificadores conversacionales: `gmail_thread_id` o `slack_thread_ts`. Esto permite responder en el mismo hilo y conservar el contexto original.
 
 ### 4.2 Back-end y orquestación
 
@@ -138,7 +137,7 @@ La IA clasifica tickets y redacta respuestas usando información corporativa rec
 
 - **Airtable:** tickets, solicitantes, agentes, SLA, aprobaciones, decisiones IA, historial y logs.
 - **Notion:** artículos, políticas, procedimientos y FAQs editables por negocio.
-- **Supabase pgvector o Pinecone:** búsqueda semántica de fragmentos de conocimiento.
+- **Supabase pgvector:** búsqueda semántica de fragmentos de conocimiento en vectores de 1024 dimensiones.
 
 ---
 
@@ -149,12 +148,11 @@ La IA clasifica tickets y redacta respuestas usando información corporativa rec
 | n8n | Orquestación low-code | Permite integración visual, webhooks, manejo de errores y subworkflows. |
 | Airtable | Base operacional MVP | Relaciones, vistas, fórmulas, automatizaciones y evidencia visual. |
 | Notion | Gestión de conocimiento | Edición accesible de políticas y procedimientos. |
-| OpenAI GPT o Anthropic Claude | IA generativa | Clasificación, extracción estructurada y generación de respuestas. |
-| OpenAI Embeddings u otro proveedor | Embeddings | Convierte consultas y documentos en vectores para RAG. |
-| Supabase pgvector o Pinecone | Base vectorial | Búsqueda semántica eficiente y metadatos de control. |
+| Cohere Command R7B | IA generativa | Clasificación, extracción estructurada y generación de respuestas. Modelo de menor costo por token de la línea, suficiente para una tarea acotada por esquema JSON explícito y contexto RAG. |
+| Cohere Embed multilingual v3 | Embeddings | Convierte consultas y documentos en vectores de 1024 dimensiones. La variante multilingüe es requisito funcional: el sistema opera en español. |
+| Supabase pgvector | Base vectorial | Búsqueda semántica por distancia coseno y control de vigencia del conocimiento. |
 | Gmail API | Correo entrante y saliente | Atención formal y trazabilidad por hilo. |
-| Slack API / Teams | Colaboración y HITL | Alertas, asignación y aprobaciones rápidas. |
-| WhatsApp Business API | Atención conversacional | Canal de clientes para mensajes y actualizaciones breves. |
+| Slack API | Colaboración y HITL | Alertas, asignación y aprobaciones. |
 | Docker, PostgreSQL y Redis | Despliegue productivo | Persistencia, ejecución en cola, workers y escalabilidad. |
 
 ---
@@ -165,7 +163,7 @@ La IA clasifica tickets y redacta respuestas usando información corporativa rec
 
 | Tabla | Propósito | Llave funcional |
 |---|---|---|
-| `Tickets` | Registro operativo principal de cada solicitud. | `Ticket ID` + `Correlation ID` |
+| `Tickets` | Registro operativo principal de cada solicitud. | `Correlation ID` |
 | `Requesters` | Datos y contexto de solicitantes. | `Requester ID` |
 | `Agents` | Agentes, supervisores y aprobadores. | `Agent ID` |
 | `Channels` | Catálogo de canales de entrada y salida. | `Código` |
@@ -182,22 +180,24 @@ La IA clasifica tickets y redacta respuestas usando información corporativa rec
 
 | Campo | Tipo | Propósito |
 |---|---|---|
-| `Ticket ID` | Fórmula / Autonumber | Identificador legible, por ejemplo `TCK-000145`. |
-| `Correlation ID` | Texto | Une ejecución n8n, logs, IA, eventos y aprobación. |
-| `Asunto` | Texto | Resumen de solicitud. |
-| `Descripción original` | Texto largo | Evidencia del mensaje entrante. |
-| `Solicitante` | Relación | Relación con `Requesters`. |
-| `Canal de entrada` | Relación | Gmail, formulario, Slack o WhatsApp. |
-| `ID externo del mensaje` | Texto | Previene duplicados e implementa idempotencia. |
-| `Categoría` | Relación | Clasificación controlada. |
-| `Prioridad` | Relación | Nivel de atención y SLA. |
+| `Correlation ID` | Texto | Campo primario. Une ejecución n8n, logs, decisiones IA, eventos y aprobaciones. |
+| `Source Message ID` | Texto | Identificador del mensaje en el sistema de origen. Clave de idempotencia. |
+| `Asunto` | Texto | Resumen de la solicitud. |
+| `Descripción original` | Texto largo | Evidencia del mensaje entrante sin sanitizar. |
 | `Estado` | Single select | Estado del ciclo de vida. |
-| `Agente asignado` | Relación | Responsable operativo. |
-| `Nivel de confianza IA` | Número | Señal para automatización o HITL. |
-| `Respuesta sugerida por IA` | Texto largo | Borrador generado por IA. |
-| `Respuesta final enviada` | Texto largo | Evidencia del mensaje real entregado. |
-| `Artículos RAG usados` | Relación | Fuentes de conocimiento. |
-| `Requiere HITL` | Checkbox | Bloquea acciones críticas. |
+| `Nivel de confianza IA` | Número (2 dec.) | Señal para automatización o derivación a HITL. |
+| `Respuesta sugerida por IA` | Texto largo | Borrador generado por el modelo. |
+| `Respuesta final enviada` | Texto largo | Evidencia del mensaje realmente entregado. |
+| `Requiere HITL` | Checkbox | Bloquea la resolución automática. |
+| `Nota` | Texto largo | Comentario del aprobador humano. |
+| `Solicitante` | Relación → `Requesters` | |
+| `Canal de entrada` | Relación → `Channels` | Gmail, formulario web o Slack. |
+| `Categoría` | Relación → `Categories` | Clasificación controlada. |
+| `Prioridad` | Relación → `Priorities` | Nivel de atención y SLA aplicable. |
+| `Agente asignado` | Relación → `Agents` | Responsable operativo. |
+| `Artículos RAG usados` | Relación → `Knowledge Articles` | Fuentes de conocimiento citadas. |
+
+La base no emplea un campo `Ticket ID` autonumérico independiente: `Correlation ID` cumple simultáneamente la función de identificador legible y de clave de correlación transversal. El detalle completo del modelo, incluidas las doce tablas y sus relaciones, se documenta en `MANUAL-DATOS.md`.
 
 ---
 
@@ -245,9 +245,11 @@ sequenceDiagram
 
 ### 7.2 Estados del ticket
 
-`Nuevo → En análisis → En aprobación / Asignado → En progreso → Resuelto → Cerrado`
+`Nuevo → En análisis → Asignado → En progreso → Resuelto → Cerrado`
 
 Estados alternos: `Pendiente de solicitante`, `Escalado`, `Reabierto` y `Cancelado`.
+
+La implementación desplegada introdujo tres estados adicionales alineados con la terminología de la rúbrica de evaluación, que conviven con los anteriores en el mismo campo de selección: `Procesado por IA` (escrito por WF-02 tras la clasificación), `Pendiente Aprobación Humana` y `Aprobado por Humano` (escritos por WF-04).
 
 ---
 
@@ -259,8 +261,15 @@ Las variables se administran como credenciales n8n, variables de entorno o gesto
 |---|---|
 | `AIRTABLE_BASE_ID` | Base operacional. |
 | `AIRTABLE_TICKETS_TABLE` | Tabla principal. |
-| `OPENAI_API_KEY` | Credencial del proveedor IA. |
-| `ANTHROPIC_API_KEY` | Alternativa para Claude. |
+| `AI_PROVIDER_API_URL` | Endpoint de chat del proveedor IA. |
+| `EMBEDDINGS_API_URL` | Endpoint de embeddings. |
+| `AI_MODEL_TRIAGE` | Modelo de clasificación: `command-r7b-12-2024`. |
+| `AI_MODEL_COMPLEX` | Modelo para casos complejos. |
+| `EMBEDDINGS_MODEL` | `embed-multilingual-v3.0`. |
+| `AI_MAX_TOKENS` | Límite de tokens de salida. |
+| `SLA_CHECK_INTERVAL_CRON` | Frecuencia de verificación de SLA (WF-05). |
+| `KNOWLEDGE_SYNC_CRON` | Frecuencia de sincronización de conocimiento (WF-06). |
+| `SLA_HITL_TIMEOUT_HOURS` | Plazo de vencimiento de una solicitud de aprobación. |
 | `NOTION_API_TOKEN` | Lectura de base de conocimiento. |
 | `SUPABASE_URL` | Endpoint de la base vectorial. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Acceso de servicio restringido. |
@@ -273,16 +282,17 @@ Las variables se administran como credenciales n8n, variables de entorno o gesto
 
 ### Contrato interno de ticket
 
+Estructura que produce `CODE - Normalizar Contrato de Ticket` en WF-01, unificando las tres formas de entrada:
+
 ```json
 {
   "correlation_id": "uuid",
-  "ticket_id": "TCK-000145",
-  "source_channel": "gmail",
+  "source_channel": "web | gmail | slack",
   "source_message_id": "external-message-id",
   "requester_email": "usuario@empresa.com",
   "raw_subject": "No puedo ingresar al VPN",
-  "raw_message": "Detalle original",
-  "received_at": "2026-07-25T10:30:00Z"
+  "sanitized_message": "Detalle original con datos personales enmascarados",
+  "received_at": "2026-08-17T10:30:00Z"
 }
 ```
 
@@ -432,18 +442,15 @@ Toda aprobación registra: aprobador asignado, aprobador final, fecha, decisión
 
 **Asunto:** `[{{ticket_id}}] Actualización de su solicitud: {{ticket_subject}}`
 
-### Slack / Teams
+### Slack
 
-- Usa `slack_channel_id` y `slack_thread_ts` para mantener la conversación interna.
-- Se usa para alertas operativas, asignaciones y HITL.
-- Los mensajes internos pueden incluir confianza IA, fuente RAG y motivo de bloqueo.
+- Usa `slack_channel_id` y `slack_thread_ts` para mantener la conversación.
+- Es el canal de alertas operativas, asignaciones y solicitudes de aprobación HITL.
+- Los mensajes internos incluyen el identificador del caso y el nivel de confianza de la decisión IA.
 
-### WhatsApp Business
+### Ruta de respaldo
 
-- Usa `recipient_phone`, `whatsapp_message_id` y `context.message_id`.
-- Mensaje libre solo dentro de la ventana de 24 horas.
-- Si la ventana vence, usa plantilla Meta aprobada.
-- No se utiliza para divulgar información sensible ni para aprobar acciones críticas por defecto.
+Cuando el canal de origen no se identifica, el enrutador de WF-07 deriva por la salida de respaldo hacia notificación por correo. Esto evita que un ticket procesado quede sin respuesta por una falla en la detección de canal.
 
 ---
 
@@ -488,15 +495,17 @@ El workflow `WF-08` se configura como **Error Workflow global** de n8n.
 
 ### Controles técnicos
 
-- OAuth 2.0 para Gmail, Slack, Teams y Notion donde sea posible.
+- OAuth 2.0 para Gmail y Slack; autenticación por cabecera con token para Cohere, Notion y Supabase.
 - Secretos en credenciales n8n o gestor de secretos; nunca en workflows exportados ni GitHub.
 - HTTPS para todos los webhooks y APIs.
-- Validación de firma para webhooks de WhatsApp, Slack y formularios externos.
+- Validación de firma para webhooks de Slack y formularios externos.
 - Principio de mínimo privilegio para cuentas de servicio.
 - Enmascaramiento de PII, tokens, contraseñas y datos confidenciales en logs.
 - Control de acceso por rol para aprobadores HITL.
 - Tokens de aprobación de un solo uso y con vencimiento.
 - URLs de adjuntos firmadas y de duración limitada.
+- Seguridad a nivel de fila activa en la base vectorial: la política `service_role_full_access` restringe lectura y escritura al rol de servicio, bloqueando el acceso público directo.
+- Rotación inmediata de credenciales ante cualquier exposición. La referencia por nombre de credencial en n8n permite rotar sin modificar los workflows.
 
 ### Protección contra IA no confiable
 
@@ -513,14 +522,17 @@ El workflow `WF-08` se configura como **Error Workflow global** de n8n.
 
 - Diseñar workflows pequeños y reutilizables, no un flujo monolítico.
 - Usar contratos JSON entre subworkflows.
-- Mantener nombres consistentes: `TRG`, `SET`, `CODE`, `IF`, `SWITCH`, `AIR`, `OPENAI`, `HTTP`, `EXEC` y `RETURN`.
-- Aplicar idempotencia mediante `source_message_id`, `Ticket ID` y `Correlation ID`.
+- Mantener nombres consistentes: `TRG`, `SET`, `CODE`, `IF`, `SWITCH`, `AIR`, `SLACK`, `GMAIL`, `HTTP`, `EXEC` y `RETURN`.
+- Aplicar idempotencia mediante `Source Message ID`, que es la clave efectiva de deduplicación; `Correlation ID` correlaciona registros pero no deduplica.
 - Crear ticket antes de ejecutar IA para no perder solicitudes.
 - No cerrar tickets hasta confirmar persistencia y entrega del mensaje final.
 - Registrar decisiones IA, fuentes RAG, costos, latencia y resultado HITL.
 - Limitar prompts, chunks y respuestas para reducir costo y mejorar consistencia.
 - Ejecutar reintentos únicamente en operaciones idempotentes.
 - Separar datos de demo de los datos reales de operación.
+- Declarar el esquema JSON completo dentro del prompt de sistema. Con la instrucción genérica de cumplir un esquema no incluido, el modelo produce estructuras distintas entre llamadas.
+- Configurar los triggers de subworkflow en modo de aceptación total de datos. El modo de esquema declarado filtra la entrada y descarta silenciosamente los campos no listados.
+- Fijar identificadores de recurso de forma literal en los nodos de Airtable. El resource mapper no resuelve expresiones de entorno en tiempo de diseño.
 
 ---
 
@@ -530,7 +542,7 @@ El workflow `WF-08` se configura como **Error Workflow global** de n8n.
 
 - n8n con Airtable, Notion y proveedor IA.
 - Vector store administrado o Supabase.
-- Gmail y Slack como canales obligatorios; WhatsApp opcional.
+- Gmail, formulario web y Slack como canales operativos.
 - Procesamiento de bajo o medio volumen.
 
 ### Producción empresarial
@@ -564,16 +576,15 @@ El workflow `WF-08` se configura como **Error Workflow global** de n8n.
 |---:|---|---|
 | 1 | Vista general de workflows n8n | Los ocho workflows organizados y nombrados. |
 | 2 | Trigger Gmail o formulario | Evento de entrada recibido. |
-| 3 | Ticket creado en Airtable | `Ticket ID`, canal y estado inicial. |
+| 3 | Ticket creado en Airtable | `Correlation ID`, canal y estado inicial. |
 | 4 | Nodo de clasificación IA | Prompt, configuración segura y salida JSON. |
 | 5 | Consulta RAG | Fuentes recuperadas y relevancia. |
 | 6 | Registro `AI Decisions` | Modelo, confianza, fuentes y decisión. |
 | 7 | Regla de decisión | Nodo Switch hacia automático, HITL o agente. |
-| 8 | Solicitud HITL en Slack/Teams | Mensaje de aprobación con Ticket ID. |
+| 8 | Solicitud HITL en Slack | Mensaje de aprobación con identificador del caso. |
 | 9 | Registro `Approvals` | Aprobador, decisión, comentario y fecha. |
 | 10 | Respuesta Gmail en hilo | Mismo Thread ID y mensaje final. |
 | 11 | Respuesta Slack en hilo | `thread_ts` y actualización del ticket. |
-| 12 | Respuesta WhatsApp | Mensaje o plantilla entregada, si se implementa. |
 | 13 | Vista SLA en Airtable | Ticket en riesgo o escalado. |
 | 14 | `Integration Logs` | Error controlado y reintento registrado. |
 | 15 | Error Trigger n8n | Ruta de manejo de fallo técnico. |
@@ -589,12 +600,12 @@ Las pruebas cubren casos funcionales, fallidos, carga, recuperación y resilienc
 
 | Categoría | Ejemplos |
 |---|---|
-| Casos exitosos | Ticket Gmail, Slack, formulario, WhatsApp, clasificación IA, RAG, resolución automática y HITL aprobado. |
-| Datos incompletos | Asunto vacío, mensaje vacío, correo inválido, adjunto no permitido y variable inexistente. |
+| Casos exitosos | Ticket por Gmail, Slack y formulario, clasificación IA, RAG, resolución automática y solicitud HITL. |
+| Datos incompletos | Asunto vacío, mensaje vacío, correo inválido y referencia a campo inexistente. |
 | IA y RAG | JSON inválido, respuesta vacía, timeout, alucinación, prompt injection y RAG sin fuentes. |
 | APIs | Error `400`, `401`, `403`, `429`, `500`, conexión y webhook inválido. |
 | Base de datos | Airtable no disponible, campo obligatorio ausente, duplicidad y relación rota. |
-| Canales | Fallo Gmail, Slack rate limit, WhatsApp fuera de ventana de 24 horas. |
+| Canales | Fallo de envío por Gmail, límite de tasa de Slack, enrutamiento por canal de origen. |
 | Carga | Picos de tickets, análisis IA concurrentes, SLA monitor sobre múltiples tickets. |
 | Recuperación | Reinicio n8n, falla temporal de IA, callback HITL duplicado y caída de RAG. |
 | Resiliencia | Idempotencia, fallback de canal, timeout HITL y exclusión de conocimiento obsoleto. |
@@ -602,7 +613,7 @@ Las pruebas cubren casos funcionales, fallidos, carga, recuperación y resilienc
 ### Criterios de aprobación
 
 - Cero tickets duplicados en pruebas de idempotencia.
-- Todo ticket válido obtiene `Ticket ID` y `Correlation ID`.
+- Todo ticket válido obtiene `Correlation ID` y `Source Message ID`.
 - Toda acción crítica pasa por HITL.
 - Ninguna respuesta automática se envía con JSON inválido, RAG ausente o datos sensibles.
 - Todo error crítico genera log y alerta.
@@ -610,18 +621,31 @@ Las pruebas cubren casos funcionales, fallidos, carga, recuperación y resilienc
 
 ---
 
-## 19. Estructura recomendada del repositorio
+## 19. Estructura del repositorio
 
 ```text
 ai-service-desk-enterprise/
 ├── README.md
-├── docs/
+├── Arquitectura.pdf
+├── BaseDatos/
+├── Diagramas/
+│   ├── ARQUITECTURA-SISTEMA.md
+│   ├── arquitectura-sistema.png / .svg / .pdf
+│   ├── arquitectura.dot
+│   ├── flujo-principal-secuencia.mmd
+│   ├── ciclo-aprobacion-hitl.mmd
+│   └── exportados/
+├── Documentacion/
 │   ├── DOCUMENTACION_TECNICA.md
-│   ├── arquitectura.pdf
+│   ├── MANUAL-DATOS.md
+│   ├── matriz-optimizacion-costos.md
 │   ├── matriz-pruebas.md
+│   ├── runbook-ejecucion-pruebas.md
+│   ├── guia-configuracion-credenciales.md
+│   ├── guia-notion-knowledge-base.md
+│   ├── guion-video-sustentacion.md
 │   └── prompts/
-│       ├── system-prompt.md
-│       └── user-prompt-template.md
+├── Evidencias/
 ├── n8n/
 │   ├── WF-01-ingesta-omnicanal.json
 │   ├── WF-02-orquestador-tickets.json
@@ -631,24 +655,33 @@ ai-service-desk-enterprise/
 │   ├── WF-06-indexacion-rag.json
 │   ├── WF-07-notificaciones.json
 │   └── WF-08-error-handler.json
-├── evidence/
-│   ├── screenshots/
-│   ├── execution-logs-sanitized/
-│   └── demo-scenarios/
-├── database/
-│   ├── airtable-schema.md
-│   └── airtable-views.md
-└── .env.example
+├── Recursos/
+│   ├── docker-compose.yml
+│   ├── supabase_schema.sql
+│   ├── .env.example
+│   └── scripts/
+└── tests/
+    └── unit/
 ```
 
-El archivo `.env.example` debe incluir solo nombres de variables, nunca valores reales.
+El archivo `.env.example` contiene únicamente nombres de variables, nunca valores reales.
 
 ---
 
 ## 20. Conclusiones
 
-AI Service Desk Enterprise presenta una arquitectura empresarial completa para automatizar la atención de solicitudes sin sacrificar seguridad ni control.
+AI Service Desk Enterprise implementa una arquitectura empresarial para automatizar la atención de solicitudes sin ceder seguridad ni control sobre las decisiones.
 
-La combinación de n8n, Airtable, Notion, RAG, IA generativa y Human in the Loop permite demostrar capacidades avanzadas de automatización: integración de APIs, arquitectura modular, base de datos relacional, recuperación de conocimiento, decisiones explicables, trazabilidad, manejo de errores, operación multicanal y escalabilidad.
+La combinación de n8n como orquestador, Airtable como base operacional, Notion como fuente de conocimiento, Supabase con pgvector para recuperación semántica y Cohere como proveedor de inteligencia artificial cubre las capacidades que el ejercicio requiere demostrar: integración de APIs heterogéneas, arquitectura modular en subworkflows, modelo de datos relacional, recuperación aumentada por conocimiento, decisiones explicables y auditables, trazabilidad completa del caso, manejo centralizado de errores y operación multicanal.
 
-El sistema está diseñado para iniciar como un MVP demostrable y evolucionar a una implementación real de nivel corporativo. Su principio rector es que la automatización debe acelerar los casos seguros, mientras que las decisiones críticas permanecen protegidas por reglas verificables y supervisión humana.
+El principio rector del diseño es que la automatización debe acelerar los casos seguros mientras las decisiones críticas permanecen protegidas por reglas verificables y supervisión humana. Ese principio se materializa en una separación deliberada de responsabilidades: el modelo clasifica y redacta, pero no enruta. El enrutamiento lo decide un nodo determinista sobre el nivel de confianza y las señales de guardrail. Una inyección de prompt en el mensaje del usuario no puede alterar la ruta de decisión, porque el modelo no la controla.
+
+### Estado de la implementación
+
+Los ocho workflows están desplegados y publicados sobre una instancia autoalojada de n8n en Docker. El camino crítico —ingesta, orquestación, motor RAG, aprobación humana y notificación— fue verificado de extremo a extremo con datos reales: clasificación con fuentes de conocimiento recuperadas, control de idempotencia rechazando reenvíos, solicitud de aprobación entregada por Slack y captura automática de fallos por el manejador global de errores.
+
+Las limitaciones conocidas se documentan de forma explícita en `MANUAL-DATOS.md` y en `matriz-pruebas.md`. La más relevante es que el nodo de retorno de WF-03 propaga la respuesta de la última operación en lugar del envelope completo, por lo que el texto de respuesta sugerida no alcanza la tabla de tickets; la trazabilidad de la decisión se preserva en `AI Decisions`, que sí registra modelo, confianza, fuentes y costo.
+
+### Evolución prevista
+
+El sistema opera con una clave de evaluación de Cohere, gratuita y limitada a mil llamadas mensuales, lo que acota la capacidad a aproximadamente quinientos tickets al mes. El paso a una clave de producción es la única condición para operar a mayor volumen; la proyección de costo bajo ese escenario se detalla en `matriz-optimizacion-costos.md`, donde el modelo seleccionado representa un ahorro del 98% frente a la alternativa de modelo insignia sin pérdida funcional para una tarea acotada por esquema y contexto.

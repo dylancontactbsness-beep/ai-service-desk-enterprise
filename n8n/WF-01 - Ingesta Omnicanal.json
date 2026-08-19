@@ -1,0 +1,448 @@
+{
+  "name": "WF-01 - Ingesta Omnicanal",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WF-01 - Ingesta Omnicanal\n\nRecibe eventos de Gmail, formulario web, Slack y WhatsApp Business; normaliza cada uno al contrato interno de ticket (ver BaseDatos/airtable-schema.md) y responde rápido al webhook (ack) antes de continuar el procesamiento pesado.\n\nNota de implementación: los parámetros de nodos IF/Switch/HTTP se documentan aquí con la lógica de negocio exacta que deben ejecutar. Al importar en una instancia real de n8n, validar la sintaxis de condiciones contra la versión instalada (el motor de filtros v1 legacy difiere del v2/v3). Ningún valor sensible está hardcodeado: todo proviene de variables de entorno (Recursos/.env.example) o de datos de ejecución (expresiones {{ }}).",
+        "height": 340,
+        "width": 460
+      },
+      "id": "8a34f4bc-ada6-4690-b2b4-64ddfc0667e0",
+      "name": "NOTE - Descripción",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -496,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "={{ $env.WEBHOOK_PATH_FORM }}",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "id": "1d4c630d-3dbc-409a-9761-ba59c43c609d",
+      "name": "TRG - Webhook Formulario Web",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        48
+      ],
+      "webhookId": "de2acafa-9933-4767-aae2-352bfbb29783"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "id": "c5f63752-9891-4c52-a4e8-5c2e7c777a95",
+      "name": "TRG - Gmail Trigger Correo Entrante",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        272
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "3ZZcckPJAW7mzcqj",
+          "name": "Gmail OAuth - AI Service Desk"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "trigger": [
+          "message"
+        ],
+        "channelId": {
+          "__rl": true,
+          "value": "C0BMEUF5D2A",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "3f999c7e-46b9-4b00-bb60-22ac26717ffc",
+      "name": "TRG - Slack Trigger Mensaje Entrante",
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        512
+      ],
+      "webhookId": "8ac6f2ee-737f-404e-b6c0-6e02e66aab75",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza el evento de cualquier canal al contrato interno de ticket.\n// No se hardcodea ningún dato de negocio: todo se deriva del payload y de $env.\nconst src = $json;\nconst channel = $node[\"TRG - Webhook Formulario Web\"] ? 'web_form'\n  : ($node[\"TRG - Gmail Trigger Correo Entrante\"] ? 'gmail'\n  : ($node[\"TRG - Slack Trigger Mensaje Entrante\"] ? 'slack' : 'whatsapp'));\n\nfunction pick(obj, paths, fallback) {\n  for (const p of paths) { const v = p.split('.').reduce((a,k)=>a&&a[k], obj); if (v) return v; }\n  return fallback;\n}\n\n// Generador de UUID v4 propio: el módulo 'crypto' de Node no está\n// expuesto dentro del sandbox del Code node de n8n por defecto.\nfunction uuidv4() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {\n    const r = (Math.random() * 16) | 0;\n    const v = c === 'x' ? r : (r & 0x3) | 0x8;\n    return v.toString(16);\n  });\n}\n\nconst normalized = {\n  correlation_id: uuidv4(),\n  source_channel: channel,\n  source_message_id: pick(src, ['messageId','ts','id','headers.message-id'], uuidv4()),\n  requester_email: pick(src, ['email','from','sender.email'], null),\n  requester_phone: pick(src, ['phone','from_number'], null),\n  raw_subject: pick(src, ['subject','topic'], '(sin asunto)'),\n  raw_message: pick(src, ['message','text','body'], ''),\n  gmail_thread_id: pick(src, ['threadId'], null),\n  slack_thread_ts: pick(src, ['thread_ts','ts'], null),\n  whatsapp_message_id: pick(src, ['messages[0].id'], null),\n  received_at: new Date().toISOString(),\n};\n\nreturn [{ json: normalized }];"
+      },
+      "id": "d6c0726c-649b-4dc2-91c5-02c1fd2caa01",
+      "name": "CODE - Normalizar Contrato de Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "efd879df-6bdf-4b60-8f9c-f3ea6061bb85",
+              "leftValue": "={{ $json.raw_message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "52012086-77a8-46db-a1bf-b0cf9e354665",
+              "leftValue": "={{ $json.source_message_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "5b8ab61d-485b-4149-a405-813fcec8cb0b",
+      "name": "IF - Validar Campos Obligatorios",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        528,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"received\", \"correlation_id\": $json.correlation_id } }}",
+        "options": {}
+      },
+      "id": "a0804a7c-fc4c-4ca2-8703-b9ed9a6b0621",
+      "name": "RETURN - Responder Recepción OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        784,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "value": "={{ $env.WORKFLOW_ID_WF02 }}",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "9d245b52-4057-4be2-8eea-57c26fe353a6",
+      "name": "EXEC - Invocar WF-02 Orquestador",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblppOwV0zKSJ06Ud",
+          "mode": "list",
+          "cachedResultName": "Integration Logs",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblppOwV0zKSJ06Ud"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Reintentable": false,
+            "Log ID": "={{ 'LOG-' + $now.toMillis() }}",
+            "Correlation ID": "={{ $json.correlation_id || 'sin-correlacion' }}",
+            "Nodo fallido": "IF - Validar Campos Obligatorios",
+            "Workflow": "WF-01",
+            "Tipo de error": "Validación de campos obligatorios",
+            "Severidad": "WARNING",
+            "Fecha": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Log ID",
+              "displayName": "Log ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nodo fallido",
+              "displayName": "Nodo fallido",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Tipo de error",
+              "displayName": "Tipo de error",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Severidad",
+              "displayName": "Severidad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "WARNING",
+                  "value": "WARNING"
+                },
+                {
+                  "name": "ERROR",
+                  "value": "ERROR"
+                },
+                {
+                  "name": "CRITICAL",
+                  "value": "CRITICAL"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Reintentable",
+              "displayName": "Reintentable",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "984c1e17-95ed-4b5c-aa29-aafbd70779af",
+      "name": "AIR - Registrar Evento Inválido",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2,
+      "position": [
+        784,
+        544
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"invalid\", \"reason\": \"missing_required_fields\" } }}",
+        "options": {}
+      },
+      "id": "3b564cfa-f84d-4249-8c3c-79125ca04547",
+      "name": "RETURN - Responder Error Validación",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        544
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "TRG - Webhook Formulario Web": {
+      "main": [
+        [
+          {
+            "node": "CODE - Normalizar Contrato de Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TRG - Gmail Trigger Correo Entrante": {
+      "main": [
+        [
+          {
+            "node": "CODE - Normalizar Contrato de Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TRG - Slack Trigger Mensaje Entrante": {
+      "main": [
+        [
+          {
+            "node": "CODE - Normalizar Contrato de Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODE - Normalizar Contrato de Ticket": {
+      "main": [
+        [
+          {
+            "node": "IF - Validar Campos Obligatorios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Validar Campos Obligatorios": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Responder Recepción OK",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "EXEC - Invocar WF-02 Orquestador",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AIR - Registrar Evento Inválido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AIR - Registrar Evento Inválido": {
+      "main": [
+        [
+          {
+            "node": "RETURN - Responder Error Validación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "B2lMiT9DlcIhInoO",
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveExecutionProgress": true
+  },
+  "versionId": "b33af257-1197-43d2-8b48-27be376192fc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
+  },
+  "nodeGroups": [],
+  "id": "DccKEwjeajRYQ5aC",
+  "tags": []
+}

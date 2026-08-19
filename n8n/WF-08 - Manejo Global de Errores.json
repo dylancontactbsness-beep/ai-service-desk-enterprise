@@ -7,73 +7,199 @@
         "height": 320,
         "width": 460
       },
-      "id": "9ef0b359-36f7-4dc0-b657-adc0f0780f54",
+      "id": "feaf66e4-cc86-430c-a8cb-ae1acae47e29",
       "name": "NOTE - Descripción",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -700,
-        -260
+        0,
+        0
       ]
     },
     {
       "parameters": {},
-      "id": "0e2d8f76-510c-49d9-95c3-d4a861579c54",
+      "id": "27126cca-c9ef-4165-a57a-db466ad3cf03",
       "name": "TRG - Error Trigger Global",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        -220,
-        0
+        480,
+        272
       ]
     },
     {
       "parameters": {
         "jsCode": "// Clasifica el error según el catálogo de la sección 13 de la documentación técnica.\n// CORREGIDO (hallazgo de auditoría #1): se conserva workflow_id (para reintentar el workflow\n// correcto vía Execute Workflow) por separado de workflow_name (solo para mensajes legibles).\nconst err = $json.execution?.error || $json.error || {};\nconst httpCode = err.httpCode || err.statusCode;\nlet type = 'UNEXPECTED', retryable = false, severity = 'ERROR';\nif ([500,502,503,504].includes(httpCode) || err.message?.includes('timeout')) { type='TRANSIENT_5XX'; retryable=true; }\nelse if (httpCode === 429) { type='RATE_LIMIT'; retryable=true; }\nelse if ([401,403].includes(httpCode)) { type='AUTH_ERROR'; retryable=false; severity='CRITICAL'; }\nelse if (err.message?.includes('JSON')) { type='INVALID_AI_OUTPUT'; retryable=true; }\nelse if (err.message?.includes('RAG') || err.message?.includes('vector')) { type='RAG_UNAVAILABLE'; retryable=false; severity='CRITICAL'; }\nreturn [{ json: {\n  correlation_id: $json.execution?.customData?.correlation_id || null,\n  workflow_id: $json.workflow?.id,\n  workflow_name: $json.workflow?.name,\n  execution_id: $json.execution?.id,\n  failed_node: $json.execution?.lastNodeExecuted,\n  error_type: type, error_code: httpCode || null, severity, retryable,\n  retry_count: $json.execution?.customData?.retry_count || 0,\n} }];\n"
       },
-      "id": "fe74d9ec-144d-49ad-b4d8-52b19743f8c9",
+      "id": "c2eaf8cc-24ef-49f0-9334-ee3a490767f4",
       "name": "CODE - Clasificar Tipo y Severidad",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        60,
-        0
+        768,
+        272
       ]
     },
     {
       "parameters": {
-        "resource": "record",
         "operation": "create",
         "base": {
-          "value": "={{ $env.AIRTABLE_BASE_ID }}"
+          "__rl": true,
+          "value": "app3fY0ICEywIEaEz",
+          "mode": "id"
         },
         "table": {
-          "value": "Integration Logs"
+          "__rl": true,
+          "value": "tblppOwV0zKSJ06Ud",
+          "mode": "list",
+          "cachedResultName": "Integration Logs",
+          "cachedResultUrl": "https://airtable.com/app3fY0ICEywIEaEz/tblppOwV0zKSJ06Ud"
         },
         "columns": {
+          "mappingMode": "defineBelow",
           "value": {
-            "Correlation ID": "={{ $json.correlation_id }}",
-            "Workflow": "={{ $json.workflow_name }}",
-            "Nodo fallido": "={{ $json.failed_node }}",
-            "Tipo de error": "={{ $json.error_type }}",
+            "Reintentable": "={{ $json.retryable }}",
+            "Fecha": "={{ $now }}",
             "Severidad": "={{ $json.severity }}",
-            "Reintentable": "={{ $json.retryable }}"
-          }
-        }
+            "Tipo de error": "={{ $json.error_type }}",
+            "Nodo fallido": "={{ $json.failed_node }}",
+            "Workflow": "={{ $json.workflow_name }}",
+            "Correlation ID": "={{ $json.correlation_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Log ID",
+              "displayName": "Log ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Correlation ID",
+              "displayName": "Correlation ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Workflow",
+              "displayName": "Workflow",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Nodo fallido",
+              "displayName": "Nodo fallido",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Tipo de error",
+              "displayName": "Tipo de error",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Severidad",
+              "displayName": "Severidad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "WARNING",
+                  "value": "WARNING"
+                },
+                {
+                  "name": "ERROR",
+                  "value": "ERROR"
+                },
+                {
+                  "name": "CRITICAL",
+                  "value": "CRITICAL"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Reintentable",
+              "displayName": "Reintentable",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
       },
-      "id": "13d5eed4-6b04-46c3-8583-66984c438f2b",
+      "id": "a34f17ba-64ed-457c-b292-ce3021b60e22",
       "name": "AIR - Registrar en Integration Logs",
       "type": "n8n-nodes-base.airtable",
       "typeVersion": 2,
       "position": [
-        320,
-        0
-      ]
+        1024,
+        272
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "i3UiE5kOk0ZdFNz2",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
     },
     {
       "parameters": {
         "conditions": {
-          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
           "conditions": [
             {
               "id": "195bd1d1-b6de-46f9-844d-64715435c10d",
@@ -83,178 +209,225 @@
                 "type": "boolean",
                 "operation": "equal"
               }
+            },
+            {
+              "id": "b50e238a-b9ce-41a9-8b7e-e3fc98064c7f",
+              "leftValue": "={{ $('CODE - Clasificar Tipo y Severidad').item.json.retryable }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
-          ]
+          ],
+          "combinator": "and"
         },
         "options": {}
       },
-      "id": "22525e31-12fe-46e5-ad1b-ddea963fa49e",
+      "id": "01acbcd3-c0b9-4058-a2c1-1cfdc3337fd5",
       "name": "IF - Es Reintentable",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        580,
-        0
+        1280,
+        272
       ]
     },
     {
       "parameters": {
         "conditions": {
-          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
           "conditions": [
             {
               "id": "f57744b9-cc77-4520-b48e-a020a6ecc94b",
-              "leftValue": "={{ $json.retry_count }}",
+              "leftValue": "={{ $('CODE - Clasificar Tipo y Severidad').item.json.retry_count }}",
               "rightValue": "={{ $env.MAX_RETRIES }}",
               "operator": {
                 "type": "number",
                 "operation": "lt"
               }
             }
-          ]
+          ],
+          "combinator": "and"
         },
         "options": {}
       },
-      "id": "dae4ae15-4136-4160-9e55-dc9b9c64ffff",
+      "id": "1cc2e7e2-ddae-4d84-a0a0-b9f0652be4b1",
       "name": "IF - Reintentos Disponibles",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        840,
-        -140
+        1552,
+        128
       ]
     },
     {
       "parameters": {
-        "resume": "timeInterval",
-        "amount": "={{ Math.pow(2, $json.retry_count) * Number($env.BACKOFF_BASE_SECONDS || 5) }}",
-        "unit": "seconds"
+        "amount": "={{ Math.pow(2, $json.retry_count) * Number($env.BACKOFF_BASE_SECONDS || 5) }}"
       },
-      "id": "caa52c92-7edd-45db-a358-683b78c6ad63",
+      "id": "24a118be-4fff-4575-8d7d-e5f869286387",
       "name": "WAIT - Backoff Exponencial",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        1100,
-        -220
-      ]
+        1808,
+        48
+      ],
+      "webhookId": "00554c07-7b96-4379-af56-d529c37755a9"
     },
     {
       "parameters": {
-        "source": "database",
         "workflowId": {
           "value": "={{ $json.workflow_id }}",
           "mode": "id"
         },
         "options": {}
       },
-      "id": "7418e663-4738-474a-b5b7-c588f7e91dae",
+      "id": "47bcd381-c9e6-4cc6-b95f-9879d80758dd",
       "name": "EXEC - Reintentar Workflow Original",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1360,
-        -220
+        2064,
+        48
       ]
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "post",
-        "channelId": "={{ $env.SLACK_ADMIN_CHANNEL }}",
-        "text": "={{ 'Reintentos agotados para ' + $json.workflow_name + ' (' + $json.error_type + ')' }}"
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "errores-sistema",
+          "mode": "name"
+        },
+        "text": "={{ 'Reintentos agotados para ' + $('CODE - Clasificar Tipo y Severidad').item.json.workflow_name + ' (' + $('CODE - Clasificar Tipo y Severidad').item.json.error_type + ')' }}",
+        "otherOptions": {}
       },
-      "id": "b90710c8-f7b6-4266-ab75-97a990c4fd1c",
+      "id": "bf12f30a-3b14-43f0-9911-c8187f9603bc",
       "name": "SLACK - Escalar Reintentos Agotados",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        1100,
-        -60
-      ]
+        1808,
+        208
+      ],
+      "webhookId": "53c4a460-751b-449f-a227-4ab88077c444",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
     },
     {
       "parameters": {
-        "mode": "rules",
         "rules": {
           "values": [
             {
-              "outputKey": "AuthError",
               "conditions": {
-                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
                 "conditions": [
                   {
                     "id": "d15745e1-cd4e-4603-a3b3-7584013c22cf",
-                    "leftValue": "={{ $json.error_type }}",
+                    "leftValue": "={{ $('CODE - Clasificar Tipo y Severidad').item.json.error_type }}",
                     "rightValue": "AUTH_ERROR",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
                     }
                   }
-                ]
+                ],
+                "combinator": "and"
               }
             },
             {
-              "outputKey": "RagUnavailable",
               "conditions": {
-                "combinator": "and",
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
                 "conditions": [
                   {
                     "id": "d591e4ad-8173-49ab-9d24-815ba7e5942d",
-                    "leftValue": "={{ $json.error_type }}",
+                    "leftValue": "={{ $('CODE - Clasificar Tipo y Severidad').item.json.error_type }}",
                     "rightValue": "RAG_UNAVAILABLE",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
                     }
                   }
-                ]
+                ],
+                "combinator": "and"
               }
             }
           ]
         },
         "options": {
-          "fallbackOutput": "Inesperado"
+          "fallbackOutput": 0
         }
       },
-      "id": "f5b00d31-0968-4d7d-8f28-0a32ecb28cd9",
+      "id": "b3e992ed-4cbb-4b0a-81a3-0ad079b7d6dd",
       "name": "SWITCH - Tipo de Bloqueo (no reintentable)",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3,
       "position": [
-        840,
-        180
+        1552,
+        448
       ]
     },
     {
       "parameters": {
-        "resource": "message",
-        "operation": "post",
-        "channelId": "={{ $env.SLACK_ADMIN_CHANNEL }}",
-        "text": "={{ 'Bloqueo de integracion (' + $json.error_type + ') en ' + $json.workflow_name }}"
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "errores-sistema",
+          "mode": "name"
+        },
+        "text": "={{ 'Bloqueo de integracion (' + $('CODE - Clasificar Tipo y Severidad').item.json.error_type + ') en ' + $('CODE - Clasificar Tipo y Severidad').item.json.workflow_name }}",
+        "otherOptions": {}
       },
-      "id": "eb19796f-fce3-4f39-a099-aaa4728f693d",
+      "id": "8311d70c-1e4e-449f-8bef-a83c1de02918",
       "name": "SLACK - Notificar Administrador",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        1100,
-        180
-      ]
+        1808,
+        448
+      ],
+      "webhookId": "2525f3e6-a08e-42d2-8b34-32317ae76ba2",
+      "credentials": {
+        "slackApi": {
+          "id": "6zaLxIsGqLukRpsE",
+          "name": "Slack account"
+        }
+      }
     },
     {
       "parameters": {},
-      "id": "2ab5da6a-bc29-479c-a6dc-147a1bdf4c73",
+      "id": "0fd150d9-02c3-486c-856b-caa1cf350995",
       "name": "RETURN - Fin Manejo de Error",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1620,
-        0
+        2320,
+        272
       ]
     }
   ],
+  "pinData": {},
   "connections": {
     "TRG - Error Trigger Global": {
       "main": [
@@ -373,13 +546,6 @@
             "type": "main",
             "index": 0
           }
-        ],
-        [
-          {
-            "node": "SLACK - Notificar Administrador",
-            "type": "main",
-            "index": 0
-          }
         ]
       ]
     },
@@ -395,18 +561,18 @@
       ]
     }
   },
-  "active": false,
+  "active": true,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
   },
-  "versionId": "d1c86697-bcff-49a7-b922-08ddf9577b9e",
+  "versionId": "09dd3371-dd3f-4d25-a09b-67582820be27",
   "meta": {
-    "templateCredsSetupCompleted": false,
-    "status": "logica-completa-pendiente-credenciales-reales"
+    "templateCredsSetupCompleted": true,
+    "instanceId": "103c98320f0c33c4b4bda8164088ec0af4d4938a8f3e533f31d2451862568e5c"
   },
-  "id": "62e71251-2c9a-4991-9f50-dd3fd30af7ac",
-  "tags": [
-    "ai-service-desk-enterprise",
-    "WF-08"
-  ]
+  "nodeGroups": [],
+  "id": "B2lMiT9DlcIhInoO",
+  "tags": []
 }

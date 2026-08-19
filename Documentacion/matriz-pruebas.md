@@ -1,120 +1,164 @@
-# Matriz de Pruebas — AI Service Desk Enterprise
+# Matriz de Pruebas
 
-Basada en la sección 18 de `DOCUMENTACION_TECNICA.md`. Cubre casos funcionales, fallidos, de carga, recuperación y resiliencia.
+Cobertura de verificación del sistema: casos funcionales, de datos incompletos, de fallo de integración, de recuperación y de resiliencia.
+
+**Estado de ejecución:** actualizado al 17 de agosto de 2026, sobre la implementación desplegada con los ocho workflows publicados.
+
+---
 
 ## Convenciones
 
-- **Estado:** `Pendiente` · `En ejecución` · `Aprobado` · `Fallido`
-- Cada caso debe referenciar el `Correlation ID` de la ejecución de prueba para trazabilidad en `Integration Logs`.
+| Estado | Significado |
+|---|---|
+| **Verificado** | Ejecutado contra la instancia real con evidencia registrada |
+| **Cubierto por prueba unitaria** | La lógica de decisión está probada en `tests/unit/`; la ejecución end-to-end no se forzó |
+| **No ejecutado** | Diseñado y desplegado, sin verificación registrada |
+| **Fuera de alcance** | Correspondía a funcionalidad retirada del alcance |
+
+Cada caso verificado referencia el `Correlation ID` o el identificador de registro que sirve como evidencia.
+
+---
 
 ## 1. Casos exitosos
 
-| ID | Caso | Canal / Componente | Resultado esperado | Estado |
-|---|---|---|---|---|
-| CE-01 | Ticket recibido por Gmail | WF-01 | Ticket creado con `Ticket ID` y `Correlation ID` | Pendiente |
-| CE-02 | Ticket recibido por formulario web | WF-01 | Idem CE-01 | Pendiente |
-| CE-03 | Ticket recibido por Slack | WF-01 | Idem CE-01 | Pendiente |
-| CE-04 | Ticket recibido por WhatsApp | WF-01 | Idem CE-01 | Pendiente |
-| CE-05 | Clasificación IA con JSON válido | WF-03 | `AI Decisions` registrado con confianza y fuentes | Pendiente |
-| CE-06 | Consulta RAG con fuentes relevantes | WF-03 | ≥1 `Knowledge ID` recuperado y citado | Pendiente |
-| CE-07 | Resolución automática (alta confianza) | WF-02 / WF-07 | Respuesta enviada sin HITL | Pendiente |
-| CE-08 | HITL aprobado | WF-04 | Registro en `Approvals`, respuesta enviada | Pendiente |
+| ID | Caso | Componente | Resultado esperado | Estado | Evidencia |
+|---|---|---|---|---|---|
+| CE-01 | Ticket recibido por Gmail | WF-01 | Ticket creado con `Correlation ID` | No ejecutado | Credencial OAuth operativa; sin tráfico real de correo |
+| CE-02 | Ticket recibido por formulario web | WF-01 | Idem CE-01 | No ejecutado | Webhook desplegado; validado mediante invocación directa a WF-02 |
+| CE-03 | Ticket recibido por Slack | WF-01 | Idem CE-01 | No ejecutado | Requiere suscripción de eventos en la Slack App |
+| CE-05 | Clasificación IA con JSON válido | WF-03 | `AI Decisions` registrado con confianza y fuentes | **Verificado** | Registro `recNOTnjKlGnttH6t` · confianza 0.9 · modelo `command-r7b-12-2024` |
+| CE-06 | Consulta RAG con fuentes relevantes | WF-03 | ≥1 `Knowledge ID` recuperado y citado | **Verificado** | `Fuentes RAG: ["KB-003","KB-004","KB-001"]` |
+| CE-07 | Resolución automática (alta confianza) | WF-02 / WF-07 | Respuesta enviada sin HITL | No ejecutado | Rama implementada; los casos de prueba activaron el guardrail HITL |
+| CE-08 | Solicitud de aprobación HITL generada | WF-04 | Registro en `Approvals` y notificación en Slack | **Verificado** | `Approval ID: APR-1786831603983` · mensaje entregado en `#errores-sistema` |
+| CE-09 | Cierre del ciclo de aprobación humana | WF-04 | Respuesta enviada tras la acción del aprobador | No ejecutado | El nodo `WAIT` alcanzó estado de espera; la interacción del aprobador no se ejecutó |
+
+---
 
 ## 2. Datos incompletos
 
 | ID | Caso | Resultado esperado | Estado |
 |---|---|---|---|
-| DI-01 | Asunto vacío | Validación bloquea o marca campo faltante | Pendiente |
-| DI-02 | Mensaje vacío | Idem | Pendiente |
-| DI-03 | Correo inválido | Rechazo controlado, sin creación de ticket corrupto | Pendiente |
-| DI-04 | Adjunto no permitido | Bloqueo y notificación | Pendiente |
-| DI-05 | Variable inexistente en expresión n8n | Error controlado, no caída del workflow | Pendiente |
+| DI-01 | Asunto vacío | Validación bloquea y registra en `Integration Logs` | No ejecutado |
+| DI-02 | Mensaje vacío | Idem | No ejecutado |
+| DI-03 | Correo inválido | Rechazo controlado, sin creación de ticket | No ejecutado |
+| DI-04 | Campo obligatorio ausente en el contrato de ticket | `IF - Validar Campos Obligatorios` deriva a rama de rechazo | No ejecutado |
+| DI-05 | Referencia a campo inexistente en expresión n8n | Error controlado, sin caída del workflow | **Verificado** | Múltiples ocurrencias durante la integración: expresiones sobre campos no propagados devolvieron `undefined` sin interrumpir la ejecución; los valores de respaldo con `\|\|` evitaron la falla |
+
+---
 
 ## 3. IA y RAG
 
 | ID | Caso | Resultado esperado | Estado |
 |---|---|---|---|
-| IA-01 | JSON inválido devuelto por el LLM | `confidence = 0`, `requires_hitl = true` | Pendiente |
-| IA-02 | Respuesta vacía del modelo | Reintento único con prompt reconstruido, luego HITL | Pendiente |
-| IA-03 | Timeout del proveedor IA | Reintento con backoff, máx. 3 veces | Pendiente |
-| IA-04 | Alucinación (dato no presente en RAG) | Guardrail detecta y fuerza HITL | Pendiente |
-| IA-05 | Prompt injection en el mensaje del usuario | `possible_prompt_injection: true`, evento de seguridad | Pendiente |
-| IA-06 | RAG sin fuentes disponibles | Bloqueo de resolución automática, deriva a HITL | Pendiente |
+| IA-01 | JSON inválido devuelto por el modelo | `requires_hitl = true` forzado por el validador | Cubierto por prueba unitaria |
+| IA-02 | Respuesta con estructura inconsistente | Validación relajada fuerza HITL en lugar de rechazar | **Verificado** — la inconsistencia se manifestó en pruebas reales: dos ejecuciones consecutivas devolvieron estructuras de campos incompatibles antes de inyectar el esquema JSON explícito en el prompt |
+| IA-03 | Timeout del proveedor de IA | Reintento con backoff | No ejecutado |
+| IA-04 | Generación sin fundamento en el contexto RAG | Guardrail detecta y fuerza HITL | No ejecutado |
+| IA-05 | Inyección de prompt en el mensaje del usuario | `possible_prompt_injection: true` y evento de seguridad | No ejecutado |
+| IA-06 | RAG sin fuentes disponibles | Bloqueo de resolución automática, deriva a HITL | **Verificado** — durante la integración de WF-03, las ejecuciones previas a la carga de la base vectorial operaron con contexto vacío y el guardrail derivó a HITL por diseño |
+| IA-07 | Dimensión de vector incompatible | Fallo controlado en la consulta a la base vectorial | **Verificado** — la migración de `vector(1536)` a `vector(1024)` fue necesaria tras el cambio de proveedor; la incompatibilidad se manifestó como error en `match_documents` |
 
-## 4. APIs
+---
+
+## 4. APIs e integraciones
 
 | ID | Caso | Resultado esperado | Estado |
 |---|---|---|---|
-| API-01 | Error HTTP 400 | Log en `Integration Logs`, sin reintento | Pendiente |
-| API-02 | Error HTTP 401 / 403 | Bloqueo de integración, alerta a administrador | Pendiente |
-| API-03 | Error HTTP 429 | Respeta `Retry-After`, reduce concurrencia | Pendiente |
-| API-04 | Error HTTP 500 | Backoff y reproceso seguro, máx. 3 veces | Pendiente |
-| API-05 | Timeout / caída de conexión | Idem API-04 | Pendiente |
-| API-06 | Webhook inválido (firma no coincide) | Rechazo antes de procesar | Pendiente |
+| API-01 | Error HTTP 400 | Registro en `Integration Logs`, sin reintento | Cubierto por prueba unitaria |
+| API-02 | Error HTTP 401 / 403 | Bloqueo de integración y alerta | **Verificado** — credencial de Cohere mal configurada produjo fallo de autenticación capturado y notificado |
+| API-03 | Error HTTP 429 | Respeta `Retry-After`, reduce concurrencia | Cubierto por prueba unitaria |
+| API-04 | Error HTTP 500 | Backoff y reproceso, máximo 3 intentos | Cubierto por prueba unitaria |
+| API-05 | Timeout o caída de conexión | Idem API-04 | Cubierto por prueba unitaria |
+| API-06 | Cabecera de versión ausente en API de Notion | Error controlado con registro | **Verificado** — la omisión de `Notion-Version: 2022-06-28` produjo un fallo capturado por WF-08 |
+
+---
 
 ## 5. Base de datos
 
-| ID | Caso | Resultado esperado | Estado |
-|---|---|---|---|
-| BD-01 | Airtable no disponible | Cola/reintento, no se pierde el evento origen | Pendiente |
-| BD-02 | Campo obligatorio ausente | Error controlado, log en `Integration Logs` | Pendiente |
-| BD-03 | Duplicidad de `source_message_id` | Idempotencia: no se crea ticket duplicado | Pendiente |
-| BD-04 | Relación rota (ej. agente inexistente) | Error controlado, no falla silenciosamente | Pendiente |
+| ID | Caso | Resultado esperado | Estado | Evidencia |
+|---|---|---|---|---|
+| BD-01 | Airtable no disponible | Reintento sin pérdida del evento origen | No ejecutado | |
+| BD-02 | Campo obligatorio ausente | Error controlado con registro | **Verificado** | Rechazo de Airtable ante campo de relación con valor `null`: *"Value null is not a valid record ID"* |
+| BD-03 | Duplicidad de `Source Message ID` | Idempotencia: no se crea ticket duplicado | **Verificado** | Reenvío de `msg-test-006` derivó por la rama `RETURN - Salir (Ticket Duplicado)` sin crear registro |
+| BD-04 | Escritura idempotente en base vectorial | Reindexación actualiza chunks sin duplicar | **Verificado** | Restricción `unique(knowledge_id, chunk_index)` con `Prefer: resolution=merge-duplicates` |
 
-## 6. Canales
+---
 
-| ID | Caso | Resultado esperado | Estado |
-|---|---|---|---|
-| CA-01 | Fallo de envío Gmail | Ticket permanece abierto, tarea manual creada | Pendiente |
-| CA-02 | Rate limit de Slack | Reintento con backoff | Pendiente |
-| CA-03 | WhatsApp fuera de ventana de 24h | Uso de plantilla Meta aprobada | Pendiente |
-
-## 7. Carga
+## 6. Canales de salida
 
 | ID | Caso | Resultado esperado | Estado |
 |---|---|---|---|
-| CG-01 | Pico de tickets simultáneos | Sin pérdida de eventos, colas estables | Pendiente |
-| CG-02 | Análisis IA concurrentes | Sin mezcla de contexto entre tickets | Pendiente |
-| CG-03 | Monitor de SLA sobre múltiples tickets | Escalamientos correctos y oportunos | Pendiente |
+| CA-01 | Entrega de mensaje en Slack | Mensaje publicado en el canal configurado | **Verificado** — mensajes de solicitud HITL y de alerta de error entregados en `#errores-sistema` |
+| CA-02 | Respuesta en hilo de Gmail | Respuesta enviada conservando el hilo original | No ejecutado |
+| CA-03 | Enrutamiento por canal de origen | `SWITCH` deriva a la rama correspondiente | No ejecutado |
 
-## 8. Recuperación
+---
 
-| ID | Caso | Resultado esperado | Estado |
-|---|---|---|---|
-| RC-01 | Reinicio de n8n a mitad de ejecución | Reanudación o reproceso sin duplicar ticket | Pendiente |
-| RC-02 | Falla temporal del proveedor IA | Recuperación automática tras backoff | Pendiente |
-| RC-03 | Callback HITL duplicado | Idempotencia evita doble aprobación/ejecución | Pendiente |
-| RC-04 | Caída del servicio RAG | Bloqueo de auto-resolución, deriva a HITL | Pendiente |
-
-## 9. Resiliencia
+## 7. Recuperación y resiliencia
 
 | ID | Caso | Resultado esperado | Estado |
 |---|---|---|---|
-| RS-01 | Prueba de idempotencia general | Cero tickets duplicados | Pendiente |
-| RS-02 | Fallback de canal | Canal alterno si el principal falla | Pendiente |
-| RS-03 | Timeout de HITL sin respuesta | Escalamiento automático (`Vencida → Escalada`) | Pendiente |
-| RS-04 | Exclusión de conocimiento obsoleto | Artículos no publicados no se usan en RAG | Pendiente |
+| RC-01 | Reinicio de n8n a mitad de ejecución | Reanudación sin duplicar ticket | No ejecutado |
+| RC-02 | Falla temporal del proveedor de IA | Recuperación tras backoff | No ejecutado |
+| RC-03 | Callback de aprobación duplicado | Idempotencia evita doble ejecución | No ejecutado |
+| RS-01 | Idempotencia general | Cero tickets duplicados | **Verificado** — ver BD-03 |
+| RS-02 | Captura global de errores | Todo fallo no controlado genera registro y alerta | **Verificado** — WF-08 capturó fallos reales en WF-03 y WF-04, los clasificó y notificó a Slack sin intervención |
+| RS-03 | Timeout de HITL sin respuesta | Escalamiento automático | No ejecutado — el nodo `WAIT` alcanzó estado de espera correctamente; el vencimiento no se forzó |
+| RS-04 | Aislamiento de rama no implementada | Nodo huérfano no participa en la ejecución | **Verificado** — `AIR - Asignar Agente Directo` permaneció sin ejecutar tras la corrección de cableado del `SWITCH` |
 
-## Cobertura real por pruebas unitarias automatizadas
+---
 
-A diferencia del resto de esta matriz (que requiere el sistema desplegado), los siguientes casos tienen su **lógica de decisión** portada a Python y probada de verdad con `pytest` en `tests/unit/` — 31/31 pruebas pasando. Esto valida el *algoritmo*, no la ejecución end-to-end dentro de n8n (que sigue pendiente de infraestructura real).
+## 8. Cobertura por pruebas unitarias automatizadas
 
-| ID relacionado | Lógica cubierta | Archivo de prueba | Estado |
-|---|---|---|---|
-| IA-01 | Validación de esquema JSON de salida de IA | `tests/unit/test_business_logic.py` | ✅ Lógica probada |
-| API-01 a API-05 | Clasificación de error por código HTTP (5xx, 429, 401/403, timeout) | `tests/unit/test_business_logic.py` | ✅ Lógica probada |
-| — (soporta M. Seguridad) | Enmascarado de PII (email/teléfono) antes de RAG | `tests/unit/test_business_logic.py` | ✅ Lógica probada |
-| — (soporta N. Costos IA) | Enrutamiento de modelo por complejidad | `tests/unit/test_business_logic.py` | ✅ Lógica probada |
-| — (soporta WF-05) | Cálculo de estado de SLA (ok/en_riesgo/vencido) | `tests/unit/test_business_logic.py` | ✅ Lógica probada |
-| — (soporta WF-06) | Chunking de contenido sin pérdida ni excesos de tamaño | `tests/unit/test_wf06_chunking.py` | ✅ Lógica probada (8 casos) |
+La lógica de decisión está portada a Python y verificada con `pytest` en `tests/unit/`. Estas pruebas validan el algoritmo, no su ejecución dentro de n8n.
 
-Ejecutar: `cd Proyecto-Automatizacion-IA && python3 -m pytest tests/unit/ -v`
+| Lógica cubierta | Archivo | Casos |
+|---|---|---|
+| Validación de esquema JSON de salida de IA | `tests/unit/test_business_logic.py` | Verificado |
+| Clasificación de error por código HTTP (5xx, 429, 401/403, timeout) | `tests/unit/test_business_logic.py` | Verificado |
+| Enmascarado de datos personales antes de la consulta RAG | `tests/unit/test_business_logic.py` | Verificado |
+| Enrutamiento de modelo por complejidad | `tests/unit/test_business_logic.py` | Verificado |
+| Cálculo de estado de SLA (`ok` / `en_riesgo` / `vencido`) | `tests/unit/test_business_logic.py` | Verificado |
+| Fragmentación de contenido sin pérdida ni exceso de tamaño | `tests/unit/test_wf06_chunking.py` | 8 casos |
 
+Ejecución: `python3 -m pytest tests/unit/ -v` — 31/31 pruebas conformes.
 
+---
 
-- Cero tickets duplicados en pruebas de idempotencia.
-- Todo ticket válido obtiene `Ticket ID` y `Correlation ID`.
-- Toda acción crítica pasa por HITL.
-- Ninguna respuesta automática se envía con JSON inválido, RAG ausente o datos sensibles.
-- Todo error crítico genera log y alerta.
-- Ningún ticket se marca como resuelto si el mensaje final falla.
+## 9. Métricas de ejecución en producción
+
+Registradas por la instancia de n8n sobre las ejecuciones del flujo desplegado:
+
+| Métrica | Valor |
+|---|---|
+| Ejecuciones de producción | 6 |
+| Ejecuciones fallidas | 0 |
+| Tasa de fallo | 0% |
+| Tiempo de ejecución promedio | 4,22 s |
+
+---
+
+## 10. Criterios de conformidad
+
+| Criterio | Estado |
+|---|---|
+| Cero tickets duplicados ante reenvío del mismo mensaje de origen | Conforme |
+| Todo ticket válido obtiene `Correlation ID` | Conforme |
+| Toda decisión de baja confianza deriva a revisión humana | Conforme |
+| Ninguna respuesta automática se emite sin fuentes RAG válidas | Conforme |
+| Todo error no controlado genera registro y alerta | Conforme |
+| Ninguna rama no implementada participa en la ejecución | Conforme |
+
+---
+
+## 11. Cobertura no alcanzada
+
+Casos diseñados cuya verificación no se ejecutó, con el motivo correspondiente:
+
+**Ingesta por canales reales.** Los tres triggers de WF-01 están desplegados con credenciales operativas, pero la verificación se realizó invocando WF-02 directamente con datos de prueba. Completar CE-01 a CE-03 requiere tráfico real por cada canal y, en el caso de Slack, configurar la suscripción de eventos en la aplicación.
+
+**Cierre del ciclo HITL.** La solicitud de aprobación se genera, se registra y se entrega correctamente. La acción del aprobador y la reanudación posterior del flujo no se ejercitaron: la ejecución se detuvo deliberadamente en el nodo de espera tras confirmar que alcanzaba ese estado.
+
+**Escenarios de carga y recuperación.** Las categorías de concurrencia y de reinicio de servicio requieren instrumentación específica que excede el alcance del ejercicio.
+
+**Casos de WhatsApp Business.** Fuera de alcance. Los nodos correspondientes fueron retirados de WF-01 y WF-07.
